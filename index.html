@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="format-detection" content="telephone=no">
+<meta name="theme-color" content="#000000">
+<title>Star Rush Battle</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<div id="app">
+  <canvas id="game" width="240" height="240"></canvas>
+  <canvas id="sub" width="240" height="80"></canvas>
+
+  <!-- タッチ操作（スマホのみ表示） -->
+  <div id="touch">
+    <div id="t-dpad" class="t-dpad">
+      <span class="t-ar up">▲</span><span class="t-ar dn">▼</span><span class="t-ar lf">◀</span><span class="t-ar rt">▶</span>
+      <div id="t-knob" class="t-knob"></div>
+    </div>
+    <div id="t-jump" class="t-btn" data-b="jump">JUMP</div>
+    <div id="t-spin" class="t-btn" data-b="spin">SPIN</div>
+    <div id="t-dash" class="t-btn" data-b="dash">DASH</div>
+    <div id="t-stock" class="t-btn small" data-b="stock">ITEM</div>
+    <div id="t-pause" class="t-btn small" data-b="pause">II</div>
+  </div>
+
+  <div id="ui">
+    <!-- タイトル -->
+    <section id="s-title" class="screen active">
+      <div class="panel title-panel">
+        <h1 class="logo"><canvas id="logo" width="168" height="64"></canvas><span class="ltxt">STAR RUSH BATTLE</span></h1>
+        <p class="tag">スターを奪い合え！ 2人対戦アクション</p>
+        <button class="btn" data-act="cpu">CPUとたいせん</button>
+        <button class="btn" data-act="online">オンラインたいせん</button>
+        <button class="btn sub" data-act="settings">せってい</button>
+        <button class="btn sub" data-act="howto">あそびかた</button>
+        <div class="credit">
+          <a href="https://github.com/h1ro223" target="_blank" rel="noopener">made by hiro / ヒロ</a>
+          <p class="note">※このサイトは非公式のファンメイド作品です。任天堂株式会社とは関係ありません。「New Super Mario Bros.」「マリオ」「ルイージ」は任天堂の登録商標です。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- CPU戦の設定 -->
+    <section id="s-cpu" class="screen">
+      <div class="panel">
+        <h2>CPUとたいせん</h2>
+        <div class="row"><span>CPUのつよさ</span>
+          <div class="seg" data-key="cpuLv"><button data-v="0">よわい</button><button data-v="1">ふつう</button><button data-v="2">つよい</button></div>
+        </div>
+        <div class="rules" data-scope="cpu"></div>
+        <button class="btn" data-act="cpu-start">スタート！</button>
+        <button class="btn sub" data-back>もどる</button>
+      </div>
+    </section>
+
+    <!-- オンライン -->
+    <section id="s-online" class="screen">
+      <div class="panel">
+        <h2>オンラインたいせん</h2>
+        <div class="row"><span>なまえ</span><input id="net-name" type="text" maxlength="10" placeholder="ななし" autocomplete="off"></div>
+        <p id="net-status" class="status">サーバーを確認中…</p>
+        <button class="btn" id="net-quick">おまかせで入る</button>
+        <div class="rooms-head"><span>公開ルーム</span><button class="mini" id="net-refresh">更新</button></div>
+        <div id="net-rooms" class="rooms"><p class="empty">読み込み中…</p></div>
+        <div class="make">
+          <div class="seg" id="net-pub"><button data-v="1">公開</button><button data-v="0">プライベート</button></div>
+          <button class="btn" id="net-host">部屋をつくる</button>
+        </div>
+        <div class="join">
+          <input id="net-code" type="text" inputmode="numeric" maxlength="4" placeholder="部屋番号(4けた)" autocomplete="off">
+          <button class="btn" id="net-join">番号で入る</button>
+        </div>
+        <button class="btn sub" data-back>もどる</button>
+      </div>
+    </section>
+
+    <!-- ロビー -->
+    <section id="s-lobby" class="screen">
+      <div class="panel">
+        <h2>ロビー</h2>
+        <p class="lobby-code">部屋番号 <b id="lobby-code">----</b> <span id="lobby-kind" class="kind">公開</span></p>
+        <button class="btn sub" id="lobby-copy">招待リンクをコピー</button>
+        <ul id="lobby-list" class="members"></ul>
+        <div class="rules" data-scope="lobby"></div>
+        <p id="lobby-msg" class="status"></p>
+        <button class="btn" id="lobby-start">スタート！</button>
+        <button class="btn sub" id="lobby-leave">退出する</button>
+      </div>
+    </section>
+
+    <!-- 設定 -->
+    <section id="s-settings" class="screen">
+      <div class="panel">
+        <h2>せってい</h2>
+        <div class="row"><span>A/B 入れ替え</span><div class="seg" data-key="swapAB"><button data-v="0">OFF</button><button data-v="1">ON</button></div></div>
+        <div class="row"><span>X/Y 入れ替え</span><div class="seg" data-key="swapXY"><button data-v="0">OFF</button><button data-v="1">ON</button></div></div>
+        <div class="row"><span>空中ジャンプ→スピン</span><div class="seg" data-key="airSpin"><button data-v="0">OFF</button><button data-v="1">ON</button></div></div>
+        <div class="row"><span>スマホアシスト</span><div class="seg" data-key="assist"><button data-v="0">OFF</button><button data-v="1">ON</button></div></div>
+        <div class="row"><span>BGM</span><div class="seg" data-key="bgm"><button data-v="0">OFF</button><button data-v="1">ON</button></div></div>
+        <div class="row"><span>効果音</span><div class="seg" data-key="se"><button data-v="0">OFF</button><button data-v="1">ON</button></div></div>
+        <p class="hint">コントローラー：A・B ジャンプ / Y ダッシュ・ファイア（押したまま甲羅を持つ） / X・L・R・ZL・ZR スピン / − アイテムストック / ＋ ポーズ<br>A/B入れ替え＝メニューの決定ともどる、X/Y入れ替え＝ダッシュとスピンを入れ替え<br>スマホ：スティックの倒し具合で歩く速さが変わり、端まで倒すとダッシュ（だんだん速くなる）<br>PC：WASD移動・Shiftダッシュ・左クリックでファイア</p>
+        <button class="btn sub" data-back>もどる</button>
+      </div>
+    </section>
+
+    <!-- 遊び方 -->
+    <section id="s-howto" class="screen">
+      <div class="panel howto">
+        <h2>あそびかた</h2>
+        <p>先にスターを集めたほうがラウンドの勝ち！ 相手をふむとスターを1つ、ヒップドロップで3つ落とさせられるよ。</p>
+        <p>スター状態で相手にぶつかると、相手は1段階パワーダウン（チビならミス）！</p>
+        <table>
+          <tr><th>いどう</th><td>← → / A D</td></tr>
+          <tr><th>ジャンプ</th><td>↑ / W / Space / Z / K</td></tr>
+          <tr><th>ダッシュ・ファイア</th><td>Shift / X / J（ファイアは左クリックでもOK）</td></tr>
+          <tr><th>スピン</th><td>C / L（空中でジャンプでもOK。ファイア状態で地上スピンすると左右にファイア）</td></tr>
+          <tr><th>しゃがみ / ヒップドロップ</th><td>↓ / S（空中で）</td></tr>
+          <tr><th>ヒップキャンセル</th><td>急降下中に ↑</td></tr>
+          <tr><th>こうらを持つ・投げる</th><td>ダッシュを押したままこうらにさわる → はなして投げる</td></tr>
+          <tr><th>ワープ土管</th><td>土管の上で ↓</td></tr>
+          <tr><th>ストックアイテム</th><td>E（下の丸い枠をクリック・タップでもOK）</td></tr>
+          <tr><th>ポーズ</th><td>Esc / P</td></tr>
+        </table>
+        <p>コインを8枚集めると、アイテムが頭の上で少し待ってから降ってくる（ストックを使ったときも同じ）。アイテムブロックからはキノコかファイアフラワー！</p>
+        <p>止まっている相手に歩いてぶつかってもスターは落ちないよ。向かい合って歩いてぶつかったり、走ってぶつかると、おたがい1つずつ落とす。ミスするとスターは画面の上まで飛んでいく！</p>
+        <p>ステージ2はリフトで上へ。カメ（ノコノコ）はブロックの下から叩くと甲羅になるよ。けった甲羅はレンガをこわす！</p>
+        <p>ステージ3は城。ときどき天井が下がってきて、はさまれるとミス！　右下の柱も天井といっしょに上下するよ。ボム兵はふむと火がついて5秒で爆発。甲羅みたいに持って投げたり、けったりできる。</p>
+        <p>スマホはスティックの倒し具合で速さが変わり、端まで倒すとダッシュ。コントローラーは A・B ジャンプ / Y ダッシュ / X・L・R・ZL・ZR スピン / − アイテム。</p>
+        <button class="btn sub" data-back>もどる</button>
+      </div>
+    </section>
+
+    <!-- ポーズ -->
+    <section id="s-pause" class="screen">
+      <div class="panel">
+        <h2 id="pause-title">ポーズ</h2>
+        <button class="btn" data-act="resume">つづける</button>
+        <button class="btn sub" data-act="settings">せってい</button>
+        <button class="btn sub" data-act="quit">タイトルへ</button>
+      </div>
+    </section>
+
+    <!-- 結果 -->
+    <section id="s-result" class="screen">
+      <div class="panel">
+        <h2 id="result-title">WIN!</h2>
+        <p id="result-sub" class="status"></p>
+        <button class="btn" data-act="again" id="result-again">もういちど</button>
+        <button class="btn sub" data-act="quit">タイトルへ</button>
+      </div>
+    </section>
+
+    <div id="toast"></div>
+  </div>
+</div>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="./script.js"></script>
+</body>
+</html>
