@@ -299,3 +299,9 @@ input[type="text"] {
   .stage-pick img, .stage-pick .noimg { max-height: 34vh; object-fit: contain; }
   .stage-pick .snm { margin-top: 3px; font-size: 12px; }
 }
+/* ===== ステージが4つ：せまい縦持ちの画面では 2×2 に並べる（文字が途中で折り返さないように） ===== */
+@media (max-width: 560px) and (orientation: portrait) {
+  .stages { flex-wrap: wrap; }
+  .stage-pick { flex: 1 1 40%; max-width: calc(50% - 5px); }
+  .stage-pick .snm { white-space: nowrap; }
+}
