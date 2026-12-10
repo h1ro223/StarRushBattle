@@ -134,6 +134,8 @@ input.focus { border-color: #ffffff; }
 .stage-pick:active { transform: translateY(2px); }
 .stage-pick.focus { border-color: #fff; background: #2e9b6a; box-shadow: inset 2px 2px 0 #6fe0a8, inset -2px -3px 0 #1c6a46; }
 .stage-pick.focus .snm { color: #ffe27a; }
+.stage-pick.picked { border-color: #ffe27a; background: #2e9b6a; box-shadow: inset 2px 2px 0 #6fe0a8, inset -2px -3px 0 #1c6a46; animation: pickblink .24s steps(2) 4; }
+@keyframes pickblink { 50% { filter: brightness(1.5); } }
 .stage-pick.last::after {
   content: 'まえ'; position: absolute; top: 2px; right: 2px; font-size: 10px; font-weight: 900; padding: 1px 4px;
   background: #a1452f; border: 2px solid var(--ink);
@@ -190,6 +192,9 @@ input[type="text"] {
   opacity: 0; transition: opacity .25s steps(3); pointer-events: none; white-space: nowrap; z-index: 5;
 }
 #toast.show { opacity: 1; }
+/* 画面の暗転（ステージを選んだあと・次のラウンドの前）。暗くなっている間はさわれない */
+#fader { position: absolute; inset: 0; background: #000; opacity: 0; pointer-events: none; z-index: 20; }
+#fader.on { pointer-events: auto; }
 
 /* ===== タッチ操作（ドット絵ふうの八角形ボタン） ===== */
 #touch { position: absolute; inset: 0; display: none; touch-action: none; pointer-events: auto; }
