@@ -253,3 +253,49 @@ input[type="text"] {
   .seg button { min-width: 42px; padding: 7px 7px; font-size: 13px; }
   .make { flex-direction: column; align-items: stretch; }
 }
+
+/* ===== スマホ横持ち（高さが低い画面）：パネルを横に広げて2列にし、ボタンを1画面に収める ===== */
+@media (orientation: landscape) and (max-height: 500px) {
+  .screen {
+    padding: calc(4px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) calc(4px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));
+  }
+  .panel { width: min(820px, 100%); padding: 8px 14px 10px; column-count: 2; column-gap: 18px; column-fill: balance; }
+  .panel > * { break-inside: avoid; -webkit-column-break-inside: avoid; page-break-inside: avoid; }
+  .panel > h2, .panel > .logo, .panel > .tag { column-span: all; -webkit-column-span: all; }
+  /* 項目が少ない画面・ステージ選択・あそびかたは1列のまま */
+  .panel.stage-panel, .panel.howto, #s-pause .panel, #s-result .panel { column-count: 1; }
+  #s-pause .panel, #s-result .panel { width: min(440px, 100%); }
+  h2 { font-size: 17px; margin: 0 0 6px; }
+  h2::before, h2::after { font-size: 11px; margin: 0 6px; }
+  #logo { width: min(200px, 50%); }
+  .tag { margin: 0 0 4px; font-size: 12px; padding: 2px 8px; }
+  .btn { padding: 7px 8px 8px; margin: 5px 0; font-size: 15px; }
+  .btn.ok-btn { margin: 6px auto 4px; font-size: 16px; }
+  .opt { margin: 4px 0; padding: 3px 5px 3px 10px; font-size: 14px; }
+  .opt .arr { width: 26px; height: 26px; }
+  .opt .val { min-width: 70px; padding: 3px 6px; font-size: 14px; }
+  .opt .lbl { white-space: normal; line-height: 1.15; font-size: 12px; overflow: visible; }   /* 列がせまい時は2行に折り返す（…で切らない） */
+  .row { margin: 4px 0; padding: 3px 6px 3px 10px; font-size: 14px; }
+  .seg button { padding: 4px 8px; font-size: 13px; }
+  input[type="text"] { padding: 5px 8px; font-size: 16px; }
+  .status { margin: 3px 0; min-height: 16px; }
+  .hint { margin: 5px 0; padding: 4px 6px; font-size: 11px; line-height: 1.45; }
+  .rooms { max-height: 86px; margin: 4px 0; }
+  .rooms-head { margin-top: 2px; }
+  .room { padding: 5px 8px; }
+  .make, .join { margin: 3px 0; gap: 6px; flex-direction: row; align-items: center; }
+  .make .btn, .join .btn { width: auto; flex: 1 1 auto; min-width: 0; padding: 7px 6px 8px; font-size: 14px; white-space: nowrap; }
+  .rooms-head { break-after: avoid; -webkit-column-break-after: avoid; page-break-after: avoid; }   /* 「公開ルーム」と一覧を同じ列に */
+  .join input { flex: 1 1 0; width: 0; min-width: 0; }
+  .make .seg button { padding: 4px 6px; min-width: 0; }
+  .lobby-code { margin: 0 0 2px; }
+  .lobby-code b { font-size: 22px; }
+  .members { margin: 4px 0; }
+  .members li { padding: 5px 8px; margin: 3px 0; }
+  .credit { margin-top: 6px; }
+  .credit .note { margin-top: 4px; }
+  .stages { margin: 2px 0 6px; }
+  .stage-pick { max-width: 170px; }
+  .stage-pick img, .stage-pick .noimg { max-height: 34vh; object-fit: contain; }
+  .stage-pick .snm { margin-top: 3px; font-size: 12px; }
+}
