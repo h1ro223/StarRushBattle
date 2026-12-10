@@ -27,7 +27,7 @@ const USE_RENDER_SERVER = false;
 const SERVER_HOST = 'h1ro-game-server.onrender.com';
 const SERVER_URL = 'https://' + SERVER_HOST;
 const NET_PATH = '/star';
-const NET_VER = 4;   // v4.3でステージ3（城）・ボム兵が増えたので4（古い版とはつながらない）
+const NET_VER = 5;   // v5でマメキノコ・3段ジャンプ・土管のニョキニョキが増えたので5（古い版とはつながらない）
 const PEER_PREFIX = USE_RENDER_SERVER ? 'h1ro-srb-' : 'h1ro223-srb2-';
 // TURN（中継サーバー）：スマホの携帯回線どうしなど、直接つながらない時だけ Metered の中継を使う
 //  TURN_APP … Metered のアプリ名（管理画面の「xxx.metered.live」の xxx の部分）
@@ -46,6 +46,13 @@ const PH = {
   ACC_RUN_SOFT: 300,   // スマホのスティックで走るとき：歩きの速さから先はゆっくり加速
   ACC_AIR: 640, AIR_DRAG: 150,
   JUMP_V: 681, JUMP_RUN_BONUS: 0.22,
+  JUMP_STILL_CUT: 72,   // 止まっているときのジャンプは、この分だけ弱い（最高で約1マス低い）。歩きの速さで0になる
+  // 3段ジャンプ（本家風）：走りながら着地してすぐにジャンプ → 2段目・3段目と高くなる。3段目は前に宙返り
+  TRIPLE_WIN: 0.15,     // 着地してから次のジャンプを受け付ける時間（秒）
+  TRIPLE_MIN: 135,      // 2段目に必要な横の速さ（歩きの最高速くらい）
+  TRIPLE_RUN: 200,      // 3段目に必要な横の速さ（ダッシュ中）
+  TRIPLE_V2: 45, TRIPLE_V3: 100,   // 2段目・3段目で上乗せする速さ
+  FLIP_T: 0.5,          // 3段目の宙返り1回転の時間
   G_UP: 1450, G_UP_RELEASE: 3600, G_DOWN: 2300, MAX_FALL: 640,
   COYOTE: 0.08, JUMP_BUF: 0.12,
   WALL_SLIDE: 145, WALL_KICK_VX: 235, WALL_KICK_VY: 570, WALL_LOCK: 0.17,
@@ -59,6 +66,15 @@ const PH = {
 };
 // 当たり判定
 const HB = { W: 20, H: 40, CH: 26, INSET: 1.5, SMALL: 0.7 };
+// マメ状態（マメキノコ）：大きさはミニブロック1個ぶん。足が少し速く、ジャンプが高くて、ふわっと落ちる
+//  W/H/CH：当たり判定（ミニブロックの下のすき間 半マス=16 を通れる高さ） SC：見た目の大きさ（チビに対する倍率）
+const MINI = {
+  W: 12, H: 14, CH: 10, SC: 0.45,
+  WALK: 165, RUN: 330, ACC_K: 1.1,
+  G_UP: 1100, G_UP_RELEASE: 2600, G_DOWN: 1250, MAX_FALL: 380, RUN_BONUS: 0.15,
+  STOMP_V: 640,                         // 相手や敵をふんだ時のピョン
+  KNOCK_VX: 360, KNOCK_VY: 300,         // ふまれた時に吹っ飛ぶ強さ（ふつうより遠くまで飛ぶ）
+};
 // 対戦ルールまわり
 const GAME = {
   BOMB_FUSE: 5, BOMB_R: 58, BOMB_KICK: 250, BOMB_THROW: 300, BOMB_DEC: 320,
@@ -80,6 +96,11 @@ const GAME = {
   BUMP_WALK: 30, BUMP_RUN: 175,
   // 落ちたスター：重力・はねる強さ（毎回同じ高さ）・死んだときに打ち上がる頂点（画面より上）
   DSTAR_G: 1300, DSTAR_BOUNCE: 440, DSTAR_PEAK: -24,
+  // 8コインのアイテムの出やすさ（キノコ・フラワー・スター・マメキノコ）。城はマメエリアがあるのでマメ多め
+  ITEM_ODDS: { mush: 0.3, flower: 0.3, starman: 0.2, mini: 0.2 },
+  ITEM_ODDS_CASTLE: { mush: 0.27, flower: 0.27, starman: 0.16, mini: 0.3 },
+  // スタート・復活の土管：下からニョキニョキ出てくる時間 / 復活のとき出始めるまで（画面が明るくなり始めるころ）
+  PIPE_UP: 0.5, PIPE_DELAY_R: 0.4, PIPE_H: 3,
 };
 
 // ============================================================
@@ -134,7 +155,8 @@ const STAGES = [
   {
     // ステージ3：城。上の天井が下がってきて、右下の柱が上下する（天井と柱は同じ向きに一緒に動く）
     //  O＝ボム兵 / h＝ミニブロック（高さ半マス。マメキノコ用） / ＝＝通りぬけ足場 / C＝コイン入りレンガ / R＝アイテムの？ / ?＝コインの？
-    name: 'ステージ3', sub: 'しろ', theme: 'castle', pipes: [1, 5], pipeRow: 12, warps: [], lift: null,
+    // 開始時は天井が下がった状態で止まっていて、プレイヤーが土管から出てきたら上がり始める
+    name: 'ステージ3', sub: 'しろ', theme: 'castle', pipes: [1, 5], pipeRow: 11, warps: [], lift: null,
     mech: {
       ceil0: 4, ceil1: 10,        // 天井の下の面：上にいるとき 4行目の上 → 下がると 10行目の上（赤いライン）
       pc: 53, pw: 2,              // 柱：53〜54列
@@ -275,6 +297,7 @@ const SFX = {
   stomp() { tone(220, 0.1, 'square', 0.24, 90); noise(0.06, 0.2, 800); },
   hurt() { tone(520, 0.3, 'sawtooth', 0.16, 120); },
   power() { [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 0.09, 'square', 0.15, 0, i * 0.06)); },
+  mini() { [1568, 1175, 1568, 2093, 2637].forEach((f, i) => tone(f, 0.05, 'square', 0.12, 0, i * 0.045)); },
   down() { [784, 659, 523, 392].forEach((f, i) => tone(f, 0.09, 'square', 0.15, 0, i * 0.07)); },
   bump() { tone(160, 0.08, 'square', 0.24, 110); },
   brk() { noise(0.18, 0.3, 600); tone(120, 0.12, 'square', 0.14, 60); },
@@ -601,9 +624,16 @@ function solid(c, r) {
   c = mod(c, COLS);
   const ch = W.tiles[r][c];
   if (ch !== '.' && ch !== '=') return true;
-  for (const p of W.pipes) if (c >= p.col && c < p.col + 2 && r >= PIPE_TOP_ROW && r <= PIPE_TOP_ROW + 2) return true;
+  // スタート土管：下からニョキニョキ出てくる途中は、半分以上出たマスだけ固い
+  for (const p of W.pipes) if (c >= p.col && c < p.col + 2 && r >= PIPE_TOP_ROW && r <= PIPE_TOP_ROW + 2 && (r + 1) * TILE > PIPE_TOP_ROW * TILE + pipeOff(p) + TILE / 2) return true;
   return false;
 }
+// スタート土管が、出きった位置よりどれだけ下にあるか（0＝出きった）。ゆっくり出始めて、最後はゆっくり止まる
+function pipeOff(p) {
+  const k = clamp((p.t - (p.d || 0)) / GAME.PIPE_UP, 0, 1), e = k * k * (3 - 2 * k);
+  return GAME.PIPE_H * TILE * (1 - e);
+}
+function pipeOffOf(i) { const p = W.pipes.find((q) => q.i === i); return p ? pipeOff(p) : 0; }
 // すり抜け足場（下からは通れて、上には乗れる）
 function semi(c, r) { return r >= 0 && r < ROWS && W.tiles[r][mod(c, COLS)] === '='; }
 function standable(c, r) { return solid(c, r) || semi(c, r); }
@@ -680,12 +710,16 @@ function mechAt(t) {
   const M = STG.mech; if (!M) return null;
   const k = mechK(t, M), per = M.up + M.down + M.hold + M.rise, ph = mod(t, per);
   return {
-    k, ph, warn: ph > M.up - 0.8 && ph < M.up,       // 下がる直前（ガタガタゆれる）
+    k, ph,                                           // 下がる前の予告（ガタガタゆれる）はなし
     ceil: (M.ceil0 + k * (M.ceil1 - M.ceil0)) * TILE,
     pil: (M.pil0 + k * (M.pil1 - M.pil0)) * TILE,
     pcx: (M.pc + M.pw / 2) * TILE, pw: M.pw * TILE,
   };
 }
+// ラウンド開始の時刻：天井は下がった状態で止まっていて、ここから上がり始める（天井のないステージは0）
+function mechStartT() { const M = STG.mech; return M ? M.up + M.down + M.hold : 0; }
+// ラウンド開始の土管から出てくるまでは、天井を下で止めておく
+function mechHolding() { return !!STG.mech && G.running && W.state === 'intro' && W.stateT > GAME.INTRO - GAME.PIPE_UP - GAME.EMERGE; }
 // 天井の下の面が高さ y まで下りてくるのは何秒後か（12秒先までに来なければ Infinity）
 function ceilTimeTo(y) {
   if (!STG.mech || !W.mech) return Infinity;
@@ -746,7 +780,7 @@ function resetWorld() {
   W.items = []; W.dstars = []; W.fbs = []; W.parts = []; W.pipes = []; W.bumps = []; W.springs = [];
   resetEnemies();
   W.big = { on: false, x: 0, y: 0, t: 0, idx: -1 };
-  W.liftT = 0; W.lifts = liftsAt(0);
+  W.liftT = mechStartT(); W.lifts = liftsAt(W.liftT); W.mech = mechAt(W.liftT);
   W.tileVer++;
 }
 function tilesStr() { return W.tiles.map((r) => r.join('')).join(''); }
@@ -770,7 +804,7 @@ function shake(a, t) { G.shakeA = Math.max(G.shakeA, a); G.shakeT = Math.max(G.s
 // ============================================================
 //  プレイヤー
 // ============================================================
-const STOCKS = ['', 'mush', 'flower'];
+const STOCKS = ['', 'mush', 'flower', 'mini'];
 class Player {
   constructor(i) {
     this.i = i; this.local = true; this.cpu = null; this.name = i === 0 ? '1P' : '2P';
@@ -779,14 +813,15 @@ class Player {
   get pal() { return this.i === 0 ? PAL1 : PAL2; }
   get isHuman() { return this.local && !this.cpu; }
   get sc() { return this.power === 0 ? HB.SMALL : 1; }
-  get w() { return HB.W * this.sc; }
-  get h() { return (this.crouch ? HB.CH : HB.H) * this.sc; }
+  get w() { return this.mini ? MINI.W : HB.W * this.sc; }
+  get h() { return this.mini ? (this.crouch ? MINI.CH : MINI.H) : (this.crouch ? HB.CH : HB.H) * this.sc; }
+  get standH() { return this.mini ? MINI.H : HB.H * this.sc; }   // 立った時の高さ
   box() { return boxOf(this.x, this.y, this.w, this.h); }
   hurtBox() { return boxOf(this.x, this.y, this.w - HB.INSET * 2, this.h); }
   full() {
     this.x = (PIPE_COLS[this.i] + 1) * TILE; this.y = PIPE_TOP_ROW * TILE; this.py = this.y; this.tx = this.x; this.ty = this.y;
     this.vx = 0; this.vy = 0; this.face = 1; this.onGround = true; this.crouch = false;
-    this.power = 0; this.stock = '';
+    this.power = 0; this.stock = ''; this.mini = false; this.safeT = 0;
     this.dead = false; this.deadT = 0; this.deadPit = false; this.respawnAsked = false; this.emerge = 0;
     this.inv = 0; this.starman = 0; this.stun = 0;
     this.t = 0; this.runPh = 0; this.squash = 1; this.spinT = 0; this.blinkNext = rnd(1.8, 4.2); this.blinkT = 0;
@@ -802,6 +837,7 @@ class Player {
     this.wallLock = 0; this.wallDir = 0; this.wallSlide = false;
     this.spinJump = false; this.spinCool = 0; this.spinCD = 0; this.hover = 0; this.recover = 0; this.spinAnim = 0;
     this.gp = 0; this.gpT = 0; this.dashing = false; this.skid = false;
+    this.jumpN = 0; this.chainT = 0; this.chainDir = 0; this.flip = false; this.flipT = 0;   // 3段ジャンプ
   }
   // 土管から出てくる（respawn：ミスからの復活。土管の中で少し待ってから出てくる）
   spawnAt(respawn) {
@@ -810,10 +846,10 @@ class Player {
     this.stock = keep;
     this.x = (PIPE_COLS[this.i] + 1) * TILE; this.y = PIPE_TOP_ROW * TILE + 34;
     this.emergeLen = respawn ? GAME.EMERGE_R : GAME.EMERGE;
-    this.emergeWait = respawn ? GAME.RESPAWN_HOLD : 0;
+    this.emergeWait = respawn ? GAME.RESPAWN_HOLD : GAME.PIPE_UP;   // 土管が下からニョキニョキ出てくる間は中で待つ
     this.emerge = this.emergeLen; this.inv = GAME.INV_RESPAWN + this.emergeWait + this.emergeLen; this.onGround = false;
+    this.y = PIPE_TOP_ROW * TILE + 44 + pipeOffOf(this.i);   // 土管の中にかくれて待つ（土管と一緒に上がってくる）
     if (respawn) {
-      this.y = PIPE_TOP_ROW * TILE + 44;          // 土管の中にかくれて待つ
       this.respawnT = GAME.RESPAWN_BLACK;         // 真っ暗のあと、土管のところで画面が明るくなる
       if (this.i === G.me) G.camX = mod(this.x - VIEW_W / 2, WW);
     }
@@ -821,7 +857,7 @@ class Player {
     sfx('pipe');
   }
   canAirSpin() { return !this.onGround && !this.spinJump && this.spinCool <= 0 && this.spinCD <= 0 && !this.crouch && this.gp === 0; }
-  canStand() { const hh = HB.H * this.sc; return !boxSolid(this.x - this.w / 2 + 0.5, this.y - hh, this.x + this.w / 2 - 0.5, this.y - 1) && !(W.mech && this.y - hh < W.mech.ceil); }
+  canStand() { const hh = this.standH; return !boxSolid(this.x - this.w / 2 + 0.5, this.y - hh, this.x + this.w / 2 - 0.5, this.y - 1) && !(W.mech && this.y - hh < W.mech.ceil); }
 
   // ===== 1ステップの更新（Action Master と同じ順番）=====
   update(dt, held, pr) {
@@ -832,7 +868,9 @@ class Player {
     if (this.t > this.blinkNext) { this.blinkT = 0.13; this.blinkNext = this.t + rnd(1.8, 4.2); }
     // ---- タイマー ----
     const dec = (k) => { if (this[k] > 0) this[k] = Math.max(0, this[k] - dt); };
-    ['coyote', 'jumpBuf', 'spinBuf', 'downBuf', 'upBuf', 'wallLock', 'spinCool', 'spinCD', 'inv', 'stun', 'starman', 'hitCD', 'fireCD', 'spinAnim', 'respawnT'].forEach(dec);
+    ['coyote', 'jumpBuf', 'spinBuf', 'downBuf', 'upBuf', 'wallLock', 'spinCool', 'spinCD', 'inv', 'stun', 'starman', 'hitCD', 'fireCD', 'spinAnim', 'respawnT', 'chainT', 'safeT'].forEach(dec);
+    if (this.flip) this.flipT += dt;
+    if (this.onGround && this.chainT <= 0) this.jumpN = 0;   // 着地してから時間がたったら3段ジャンプは1段目から
     if (this.stun <= 0) { this.hurtPose = ''; this.hurtDec = 0; }
     if (this.hover > 0) { this.hover -= dt; if (this.hover <= 0) { this.hover = 0; this.recover = PH.SPIN_RECOVER; } }
     else if (this.recover > 0) this.recover = Math.max(0, this.recover - dt);
@@ -849,7 +887,7 @@ class Player {
       if (this.emergeWait > 0) {
         // 復活：土管の中で待つ
         this.emergeWait = Math.max(0, this.emergeWait - dt);
-        this.y = PIPE_TOP_ROW * TILE + 44; this.vx = 0; this.vy = 0;
+        this.y = PIPE_TOP_ROW * TILE + 44 + pipeOffOf(this.i); this.vx = 0; this.vy = 0;
         if (this.emergeWait === 0 && this.local) sfx('pipe');
         return;
       }
@@ -895,6 +933,7 @@ class Player {
 
     // ---- ヒップドロップ開始 ----
     if (!this.onGround && this.downBuf > 0 && this.gp === 0 && !this.spinJump && !this.carry) {
+      this.flip = false; this.jumpN = 0;
       this.gp = 1; this.gpT = 0; this.vx = 0; this.vy = 0; this.downBuf = 0; this.hover = 0; this.recover = 0;
       sfx('spin');
     }
@@ -965,7 +1004,8 @@ class Player {
     let dir = (R ? 1 : 0) - (L ? 1 : 0);
     if (this.wallLock > 0) dir = 0;
     mag = mag === undefined ? 1 : mag;
-    const max = DS ? PH.RUN : PH.WALK * mag;
+    const RUN = this.mini ? MINI.RUN : PH.RUN, WALK = this.mini ? MINI.WALK : PH.WALK, AK = this.mini ? MINI.ACC_K : 1;   // マメは足が少し速い
+    const max = DS ? RUN : WALK * mag;
     this.dashing = DS; this.skid = false;
     if (this.onGround) {
       if (this.crouch) this.vx = approach(this.vx, 0, PH.DEC * dt);
@@ -975,7 +1015,7 @@ class Player {
           if (Math.random() < 0.35) dust(this.x - dir * 6, this.y, 1, -dir);
         } else {
           // スマホのスティックで走るとき（soft）は、歩きの速さを超えてからゆっくり最高速へ
-          const a = DS ? (soft && Math.abs(this.vx) >= PH.WALK * 0.95 ? PH.ACC_RUN_SOFT : PH.ACC_RUN) : PH.ACC;
+          const a = (DS ? (soft && Math.abs(this.vx) >= WALK * 0.95 ? PH.ACC_RUN_SOFT : PH.ACC_RUN) : PH.ACC) * AK;
           if (Math.abs(this.vx) <= max) this.vx = dir * Math.min(Math.abs(this.vx) + a * dt, max);
           else this.vx = approach(this.vx, dir * max, PH.DEC * dt);
           if (Math.abs(this.vx) < 40 && Math.random() < 0.06) dust(this.x - dir * 6, this.y, 1, -dir);
@@ -983,7 +1023,7 @@ class Player {
       } else this.vx = approach(this.vx, 0, PH.DEC * dt);
     } else {
       if (dir !== 0) {
-        const aa = soft && Math.abs(this.vx) >= PH.WALK * 0.95 ? Math.min(PH.ACC_AIR, PH.ACC_RUN_SOFT) : PH.ACC_AIR;
+        const aa = (soft && Math.abs(this.vx) >= WALK * 0.95 ? Math.min(PH.ACC_AIR, PH.ACC_RUN_SOFT) : PH.ACC_AIR) * AK;
         if (this.vx * dir < max) { this.vx += dir * aa * dt; if (this.vx * dir > max) this.vx = dir * max; }
       } else this.vx = approach(this.vx, 0, PH.AIR_DRAG * dt);
     }
@@ -1000,13 +1040,29 @@ class Player {
     }
   }
   doJump() {
-    this.vy = -(PH.JUMP_V + Math.abs(this.vx) * PH.JUMP_RUN_BONUS);
+    const sp = Math.abs(this.vx), dir = Math.sign(this.vx);
+    // 3段ジャンプ：前のジャンプの着地からすぐ・同じ向きに走っていれば次の段へ（3段目はダッシュの速さが必要）
+    let n = 1;
+    if (this.chainT > 0 && this.jumpN > 0 && this.jumpN < 3 && dir !== 0 && dir === this.chainDir && sp >= PH.TRIPLE_MIN && !this.carry && !this.crouch) {
+      n = this.jumpN + 1;
+      if (n === 3 && sp < PH.TRIPLE_RUN) n = 2;
+    }
+    // 止まっているときは少し低い（歩きの速さで元の高さ）。マメは走りの上乗せが少なめ（重力が軽いので）
+    const still = PH.JUMP_STILL_CUT * Math.max(0, 1 - sp / PH.WALK);
+    let v = PH.JUMP_V + sp * (this.mini ? MINI.RUN_BONUS : PH.JUMP_RUN_BONUS) - still;
+    if (n === 2) v += PH.TRIPLE_V2;
+    else if (n === 3) v += PH.TRIPLE_V3;
+    this.vy = -v;
+    this.jumpN = n; this.chainT = 0; this.chainDir = dir;
+    this.flip = n === 3; this.flipT = 0;
+    if (n === 3) starsFx(this.x, this.y - 10, 5);
     this.jumpHeld = true; this.jumpBoost = true; this.jumpT = 0; this.jumpY = this.y;
     this.onGround = false; this.coyote = 0; this.jumpBuf = 0; this.downBuf = 0; this.squash = 1.22;
     if (this.crouch && this.canStand()) this.crouch = false;
     dust(this.x, this.y, 3); if (this.local) sfx('jump');
   }
   wallKick() {
+    this.jumpN = 0; this.flip = false;
     this.vx = -this.wallDir * PH.WALL_KICK_VX; this.vy = -PH.WALL_KICK_VY;
     this.wallLock = PH.WALL_LOCK; this.face = -this.wallDir;
     this.spinCool = 0; this.spinJump = false; this.hover = 0; this.recover = 0;
@@ -1017,6 +1073,7 @@ class Player {
   spinLogic() {
     if (this.spinBuf <= 0 || this.spinCD > 0 || this.crouch) return;
     if (this.onGround) {
+      this.jumpN = 0; this.flip = false;
       this.vy = -PH.SPIN_JUMP_V; this.spinJump = true; this.spinT = 0;
       this.onGround = false; this.coyote = 0; this.spinCD = PH.SPIN_CD; this.spinBuf = 0; this.squash = 1.15;
       this.jumpHeld = false; this.jumpBoost = false; this.downBuf = 0;
@@ -1028,22 +1085,25 @@ class Player {
     if (!this.spinJump && this.spinCool <= 0) { this.airSpin(); this.spinBuf = 0; }
   }
   airSpin() {
+    this.flip = false;
     this.hover = PH.SPIN_HOVER; this.recover = 0; this.spinCool = PH.SPIN_COOL; this.spinCD = PH.SPIN_CD; this.spinAnim = PH.SPIN_ANIM;
     if (this.vy > PH.SPIN_FALL) this.vy = PH.SPIN_FALL;
     starsFx(this.x, this.y - 20 * this.sc, 6); if (this.local) sfx('spin');
   }
   gravity(dt, J, assist) {
+    // マメは重力が軽い（高く跳んで、ふわっと落ちる）
+    const GU = this.mini ? MINI.G_UP : PH.G_UP, GR = this.mini ? MINI.G_UP_RELEASE : PH.G_UP_RELEASE, GD = this.mini ? MINI.G_DOWN : PH.G_DOWN, MF = this.mini ? MINI.MAX_FALL : PH.MAX_FALL;
     let g;
-    if (this.spinJump) g = PH.G_UP;
+    if (this.spinJump) g = GU;
     else if (this.vy < 0) {
       let hold = (this.jumpHeld && J) || this.forceHold;
       if (!hold && assist && this.jumpBoost && (this.jumpT < PH.ASSIST_GRACE || this.jumpY - this.y < PH.ASSIST_MIN_RISE)) hold = true;
-      g = hold ? PH.G_UP : PH.G_UP_RELEASE;
-    } else { g = PH.G_DOWN; this.forceHold = false; }
+      g = hold ? GU : GR;
+    } else { g = GD; this.forceHold = false; }
     this.vy += g * dt;
-    let cap = PH.MAX_FALL;
+    let cap = MF;
     if (this.hover > 0) cap = PH.SPIN_FALL;
-    else if (this.recover > 0) cap = PH.SPIN_FALL + (PH.MAX_FALL - PH.SPIN_FALL) * (1 - this.recover / PH.SPIN_RECOVER);
+    else if (this.recover > 0) cap = PH.SPIN_FALL + (MF - PH.SPIN_FALL) * (1 - this.recover / PH.SPIN_RECOVER);
     if (this.wallSlide) cap = Math.min(cap, PH.WALL_SLIDE);
     if (this.vy > cap) this.vy = cap;
   }
@@ -1079,6 +1139,7 @@ class Player {
   }
   headBump(c, r) {
     if (!this.local) return;
+    if (tileAt(c, r) === 'h') { sfx('bump'); return; }   // ミニブロックは叩いても何も起きない
     if (W.state !== 'play') { sfx('bump'); return; }
     W.bumps.push({ c, r, t: 0 });
     sfx('bump');
@@ -1114,6 +1175,9 @@ class Player {
       if (preVy > 250) dust(this.x, this.y, 4);
     }
     this.spinJump = false; this.spinCool = 0; this.hover = 0; this.recover = 0; this.forceHold = false; this.jumpBoost = false;
+    // 3段ジャンプ：1段目・2段目のあとに着地したら、少しの間だけ次の段を受け付ける
+    this.flip = false;
+    if (this.jumpN > 0 && this.jumpN < 3 && this.gp === 0) { this.chainT = PH.TRIPLE_WIN; } else this.jumpN = 0;
   }
   // 足の下がレンガだけ（スーパー以上・↓を押している）なら、壊してそのまま通りぬける
   poundThrough() {
@@ -1145,6 +1209,7 @@ class Player {
     }
   }
   springJump() {
+    this.jumpN = 0; this.flip = false;
     this.vy = -this.springV; this.springV = 0; this.onGround = false; this.coyote = 0; this.onLift = null;
     this.jumpHeld = true; this.forceHold = true; this.jumpBoost = true; this.jumpT = 0; this.jumpY = this.y; this.squash = 1.3;
     starsFx(this.x, this.y, 5);
@@ -1193,7 +1258,7 @@ class Player {
   }
   stompBounce(J) {
     const assist = SET.assist && this.isHuman && lastDev === 'touch';
-    this.vy = -PH.STOMP_V; this.onGround = false;
+    this.vy = -(this.mini ? MINI.STOMP_V : PH.STOMP_V); this.onGround = false; this.jumpN = 0; this.flip = false;
     this.jumpHeld = !!J; this.forceHold = assist; this.jumpBoost = true; this.jumpT = 0; this.jumpY = this.y;
     this.spinJump = false; this.hover = 0; this.recover = 0; this.spinCool = 0; this.gp = 0;
     this.squash = 1.2;
@@ -1216,10 +1281,26 @@ class Player {
   setStock(k) { this.stock = k; floatText(this.x, this.y - 50, 'STOCK', '#bff'); sfx('item'); }
   gotItem(kind) {
     if (kind === 'starman') { this.starman = GAME.STARMAN; sfx('power'); floatText(this.x, this.y - 50, 'STAR!', '#ffe14a'); return; }
+    if (kind === 'mini') { this.becomeMini(); return; }
+    // マメでせまい所（ミニブロックの下など）にいて大きくなれない時は、ストックにしまう
+    if ((kind === 'mush' || kind === 'flower') && this.mini && !this.canGrow()) { this.setStock(kind); return; }
     if (kind === 'mush') { if (this.power === 0) this.grow(1); else this.setStock('mush'); return; }
     if (kind === 'flower') { if (this.power < 2) this.grow(2); else this.setStock('flower'); }
   }
-  grow(p) { this.power = p; this.squash = 1.25; sfx('power'); starsFx(this.x, this.y - 20, 8); }
+  grow(p) { this.mini = false; this.power = p; this.squash = 1.25; sfx('power'); starsFx(this.x, this.y - 20, 8); }
+  // 大きくなれるだけの場所があるか（マメ → スーパー・ファイア）
+  canGrow() {
+    const t = this.y - HB.H;
+    return !boxSolid(this.x - HB.W / 2 + 0.5, t, this.x + HB.W / 2 - 0.5, this.y - 1) && !(W.mech && t < W.mech.ceil) && !pillarHit(this.x, this.y, HB.W);
+  }
+  // マメキノコ：ミニブロック1個ぶんの大きさになる。スーパー・ファイアだった時は、その力をストックにしまう（ストックが空なら）
+  becomeMini() {
+    if (this.mini) { this.setStock('mini'); return; }
+    if (this.power > 0 && !this.stock) this.stock = this.power === 2 ? 'flower' : 'mush';
+    this.dropShell();
+    this.power = 0; this.mini = true; this.crouch = false; this.squash = 1.3;
+    sfx('mini'); starsFx(this.x, this.y - 8, 8); floatText(this.x, this.y - 30, 'MINI!', '#7fc0ff');
+  }
   // ---- ダメージ ----
   applyHit(kind, n, fromX) {
     if (this.dead || this.emerge > 0 || this.warp || this.inv > 0 || this.starman > 0 || W.state !== 'play') return false;
@@ -1230,7 +1311,10 @@ class Player {
       if (this.power === 0) { this.die(false); return true; }
       this.power = this.power === 2 ? 1 : 0; sfx('down');
     }
+    // マメ状態は、ヒップドロップされたり、ファイア（爆風も）に当たるとミス
+    if (this.mini && (kind === 'pound' || kind === 'fire')) { this.die(false); return true; }
     const preVx = this.vx;   // ぶつかる直前の自分の速さ（走っていたら遠くまですべる）
+    this.jumpN = 0; this.flip = false;
     this.gp = 0; this.hover = 0; this.recover = 0; this.spinJump = false; this.spinAnim = 0;
     if (this.crouch && this.canStand()) this.crouch = false;
     this.hurtPose = ''; this.hurtDec = 0;
@@ -1244,6 +1328,11 @@ class Player {
       this.hurtPose = 'trip'; this.hurtDec = GAME.TRIP_DEC; this.squash = 1;
       stun = v0 / GAME.TRIP_DEC + 0.35;
       dust(this.x - d * 8, this.y, 6, -d); dust(this.x + d * 8, this.y, 4, d);
+    } else if (kind === 'stomp' && this.mini) {
+      // マメがふまれた：軽いので、ふつうより遠くまで吹っ飛ぶ
+      this.hurtDec = GAME.STOMP_DEC; stun = GAME.STOMP_STUN + 0.15;
+      this.vx = dir * MINI.KNOCK_VX; this.vy = -MINI.KNOCK_VY; this.onGround = false; this.squash = 0.7;
+      dust(this.x, this.y, 4);
     } else if (kind === 'stomp') {
       // ふまれた：つぶれてしゃがんだ見た目のまま少し後ろへすべる
       this.hurtPose = 'stomp'; this.hurtDec = GAME.STOMP_DEC; stun = GAME.STOMP_STUN;
@@ -1284,7 +1373,7 @@ class Player {
     if (this.dead) return;
     this.dropShell(); this.warp = null; this.warpClip = 0;
     this.dead = true; this.deadT = 0; this.deadPit = pit; this.respawnAsked = false;
-    this.vx = 0; this.vy = pit ? 0 : -520; this.clearMotion(); this.power = 0; this.starman = 0; this.inv = 0;
+    this.vx = 0; this.vy = pit ? 0 : -520; this.clearMotion(); this.power = 0; this.mini = false; this.starman = 0; this.inv = 0;
     sfx('die');
     request({ t: 'die', i: this.i, x: this.x, y: this.y, pit });
   }
@@ -1321,10 +1410,22 @@ class Player {
       const fromAbove = (this.vy > 0 || this.gp === 2) && this.py <= eb.t + 10;
       if (e.st === 'shell' || (e.type === 'b' && e.st === 'kick')) {
         // ダッシュを押したまま触ると持つ。それ以外はける（火がついたボム兵も同じ）
-        if (this.dashHeld && !fromAbove && !this.carry && this.gp === 0 && !this.crouch) { this.grabShell(e); continue; }
+        if (this.dashHeld && !fromAbove && !this.carry && this.gp === 0 && !this.crouch && !this.mini) { this.grabShell(e); continue; }
+        // マメ：甲羅をふんでもけれない。ピョンと跳ねるだけ
+        if (this.mini && fromAbove && this.gp !== 2) { this.stompBounce(this.isHuman ? HUM.held.jump : this.cpu && this.cpu.held.jump); this.safeT = 0.2; sfx('bump'); continue; }
         const dir = Math.sign(wdx(this.x, e.x)) || this.face;
         e.pend = 0.3; request({ t: 'kick', id: e.id, dir, i: this.i }); sfx('kick');
         if (fromAbove) this.stompBounce(this.isHuman ? HUM.held.jump : this.cpu && this.cpu.held.jump);
+        continue;
+      }
+      if (fromAbove && this.mini) {
+        // マメ：ふむだけでは何も起きずにピョンと跳ねる。ヒップドロップなら、ふつうにふんだ時と同じ（カメは甲羅になる）
+        if (this.gp === 2) {
+          e.pend = 0.35;
+          request({ t: e.type !== 'k' ? 'shell' : 'kill', id: e.id, how: 'stomp', i: this.i, dir: this.face });
+          sfx('stomp'); starsFx(this.x, this.y, 4);
+        } else sfx('bump');
+        this.stompBounce(this.isHuman ? HUM.held.jump : this.cpu && this.cpu.held.jump); this.safeT = 0.2;
         continue;
       }
       if (fromAbove) {
@@ -1336,6 +1437,7 @@ class Player {
         continue;
       }
       if (e.st === 'kick' && e.kicker === this.i && e.grace > 0) continue;
+      if (this.safeT > 0) continue;   // マメでふんで跳ねた直後は、横から当たってもだいじょうぶ
       if (overlap(hb, eb)) this.hurtEnv(e.x);
     }
     if (!opp || opp.dead || opp.emerge > 0 || opp.warpClip > 0 || this.stun > 0 || this.hitCD > 0) return;
@@ -1344,6 +1446,14 @@ class Player {
     if (!overlap(bb, ob)) return;
     if (this.starman > 0 && opp.starman <= 0) { sendHit(opp, 'star', 1, this.x); this.hitCD = 0.5; return; }
     const fromAbove = (this.vy > 0 || this.gp === 2) && this.py <= ob.t + 10 && this.y < opp.y - opp.h * 0.35;
+    if (fromAbove && this.mini) {
+      // マメ：ふんでも何も起きずにピョンと跳ねるだけ。ヒップドロップなら、ふつうのふみつけと同じ
+      if (this.gp === 2) { sendHit(opp, 'stomp', 1, this.x); sfx('stomp'); starsFx(this.x, this.y, 5); }
+      else sfx('bump');
+      this.stompBounce(this.isHuman ? HUM.held.jump : this.cpu && this.cpu.held.jump);
+      this.hitCD = 0.25;
+      return;
+    }
     if (fromAbove) {
       const pound = this.gp === 2;
       sendHit(opp, pound ? 'pound' : 'stomp', pound ? 3 : 1, this.x);
@@ -1355,7 +1465,7 @@ class Player {
   // ---- 通信用 ----
   netState() {
     const f = (this.onGround ? 1 : 0) | (this.crouch ? 2 : 0) | (this.wallSlide ? 4 : 0) | (this.spinJump ? 8 : 0) | (this.dead ? 16 : 0) | (this.dashing ? 32 : 0) | (this.skid ? 64 : 0) | (this.deadPit ? 128 : 0)
-      | (this.hurtPose === 'stomp' ? 256 : 0) | (this.hurtPose === 'trip' ? 512 : 0);
+      | (this.hurtPose === 'stomp' ? 256 : 0) | (this.hurtPose === 'trip' ? 512 : 0) | (this.mini ? 1024 : 0) | (this.flip ? 2048 : 0);
     const r2 = (v) => Math.round(v * 100) / 100;
     return [Math.round(this.x * 10) / 10, Math.round(this.y * 10) / 10, Math.round(this.vx), Math.round(this.vy), this.face, this.power, f, this.gp, r2(this.gpT), r2(this.inv), r2(this.starman), r2(this.stun), r2(this.emerge), r2(this.squash), r2(this.spinAnim), STOCKS.indexOf(this.stock), r2(this.hover), Math.round(this.warpClip)];
   }
@@ -1367,6 +1477,7 @@ class Player {
     const sj = !!(f & 8); if (sj && !this.spinJump) this.spinT = 0; this.spinJump = sj;
     const dd = !!(f & 16); if (dd && !this.dead) this.deadT = 0; this.dead = dd; this.dashing = !!(f & 32); this.skid = !!(f & 64); this.deadPit = !!(f & 128);
     this.hurtPose = (f & 512) ? 'trip' : (f & 256) ? 'stomp' : '';
+    this.mini = !!(f & 1024); const fl = !!(f & 2048); if (fl && !this.flip) this.flipT = 0; this.flip = fl;
     this.gp = a[7] | 0; this.gpT = +a[8] || 0; this.inv = +a[9] || 0; this.starman = +a[10] || 0; this.stun = +a[11] || 0;
     const em = +a[12] || 0; if (em > 0 && this.emerge <= 0) { this.x = this.tx; this.y = this.ty; } this.emerge = em;
     this.squash = +a[13] || 1; const sa = +a[14] || 0; this.spinAnim = sa; this.stock = STOCKS[a[15]] || ''; this.hover = +a[16] || 0;
@@ -1375,6 +1486,7 @@ class Player {
   }
   remoteTick(dt) {
     this.t += dt;
+    if (this.flip) this.flipT += dt;
     if (this.spinJump) this.spinT += dt;
     if (this.t > this.blinkNext) { this.blinkT = 0.13; this.blinkNext = this.t + rnd(1.8, 4.2); }
     this.blinkT = Math.max(0, this.blinkT - dt);
@@ -1541,8 +1653,12 @@ function itemLand(it) {
   it.vy = it.kind === 'starman' ? -420 : 0;
   if (it.kind === 'starman') it.liftId = null;
 }
+// アイテムの大きさ（マメキノコは小さいので、ミニブロックの下のすき間も通れる）
+function itemW(it) { return it.kind === 'mini' ? 14 : 20; }
+function itemH(it) { return it.kind === 'mini' ? 15 : 22; }
 function hostItems(dt) {
   for (const it of W.items) {
+    const iw = itemW(it), ih = itemH(it);
     it.t += dt; it.life -= dt;
     if (it.life <= 0) { it.gone = true; continue; }
     // 8コイン・ストック：プレイヤーの頭上（画面の上の方）で待つ。プレイヤーが動くと一緒に動く
@@ -1558,11 +1674,11 @@ function hostItems(dt) {
     }
     if (it.rise > 0) { it.rise -= dt; it.y = it.baseY + 26 * Math.max(0, it.rise / 0.6); if (it.rise <= 0) { it.y = it.baseY; if (it.kind === 'starman') it.vy = -420; } continue; }
     // まっすぐ落ちてくる途中：受け取るプレイヤーの頭の高さまでは天井をすり抜ける（リフトには乗る）
-    if (it.drop && (it.y < it.passY || boxSolid(it.x - 9, it.y - 21, it.x + 9, it.y - 1))) {
+    if (it.drop && (it.y < it.passY || boxSolid(it.x - iw / 2 + 1, it.y - ih + 1, it.x + iw / 2 - 1, it.y - 1))) {
       const py = it.y;
       it.vx = 0; it.vy = Math.min(it.vy + 1700 * dt, 480); it.y += it.vy * dt;
-      if (liftLand(it, py, 20, dt)) itemLand(it);
-      if (W.mech && it.y - 22 < W.mech.ceil) it.y = W.mech.ceil + 22;
+      if (liftLand(it, py, iw, dt)) itemLand(it);
+      if (W.mech && it.y - ih < W.mech.ceil) it.y = W.mech.ceil + ih;
       if (it.y > WH + 30) it.gone = true;
       continue;
     }
@@ -1572,20 +1688,20 @@ function hostItems(dt) {
       if (l && Math.abs(wdx((l.x0 + l.x1) / 2, it.x)) < (l.x1 - l.x0) / 2 + 8) { it.y = l.y; it.vy = 0; } else it.liftId = null;
     }
     const onLift = it.liftId !== undefined && it.liftId !== null;
-    if (it.kind === 'mush') it.vx = (it.dir || 1) * 85;
+    if (it.kind === 'mush' || it.kind === 'mini') it.vx = (it.dir || 1) * 85;
     else if (it.kind === 'starman') it.vx = (it.dir || 1) * 110;
     else it.vx = 0;
-    if (it.kind === 'mush' && !it.landed && it.src !== 'block') it.vx = 0;
+    if ((it.kind === 'mush' || it.kind === 'mini') && !it.landed && it.src !== 'block') it.vx = 0;
     if (it.drop) it.vx = 0;          // 落ちている間は横に動かない（垂直落下）
     if (!onLift) it.vy = Math.min(it.vy + 1700 * dt, 480);
     const py = it.y;
-    const r = bodyMove(it, 20, 22, dt);
+    const r = bodyMove(it, iw, ih, dt);
     if (r.hx) it.dir = -(it.dir || 1);
-    if (r.land || (!onLift && liftLand(it, py, 20, dt))) itemLand(it);
+    if (r.land || (!onLift && liftLand(it, py, iw, dt))) itemLand(it);
     if (r.head) it.vy = 0;
     if (W.mech) {
-      const ps = pillarHit(it.x, it.y, 20); if (ps) { pillarOut(it, 20, ps); it.dir = ps; }
-      if (ceilPush(it, 20, 22)) it.gone = true;
+      const ps = pillarHit(it.x, it.y, iw); if (ps) { pillarOut(it, iw, ps); it.dir = ps; }
+      if (ceilPush(it, iw, ih)) it.gone = true;
     }
     if (it.y > WH + 30) it.gone = true;
   }
@@ -1674,7 +1790,10 @@ function addCoins(i, n, x, y) {
   broadcast({ t: 'cnum', i, n: Math.min(W.score.coins[i], GAME.COIN_ITEM), x: Math.round(x), y: Math.round(y) });
   if (W.score.coins[i] >= GAME.COIN_ITEM) {
     W.score.coins[i] -= GAME.COIN_ITEM;
-    const r = Math.random(), kind = r < 0.4 ? 'mush' : r < 0.75 ? 'flower' : 'starman';
+    // キノコ・フラワー・スター・マメキノコからランダム（城はマメが出やすい）
+    const odds = STG.theme === 'castle' ? GAME.ITEM_ODDS_CASTLE : GAME.ITEM_ODDS;
+    let r = Math.random(), kind = 'mush';
+    for (const k of ['mush', 'flower', 'starman', 'mini']) { r -= odds[k]; if (r < 0) { kind = k; break; } }
     const p = G.players[i];
     spawnItem(kind, p.x, 0, 'wait', p.face, i);
   }
@@ -1701,7 +1820,7 @@ function hitBlock(c, r, pw, i, fromAbove, side) {
   // ブロックの上にいる物を突き上げ
   const top = { cx: x, w: TILE, t: y - 8, b: y + 1 };
   for (const e of W.enemies) if (e.st !== 'dead' && e.st !== 'flat' && e.st !== 'held' && overlap(top, enemyBox(e))) killEnemy(e, 'bump', i, Math.sign(wdx(x, e.x)) || 1);
-  for (const it of W.items) if (overlap(top, boxOf(it.x, it.y, 20, 22))) { it.vy = -360; it.dir = Math.sign(wdx(x, it.x)) || 1; }
+  for (const it of W.items) if (overlap(top, boxOf(it.x, it.y, itemW(it), itemH(it)))) { it.vy = -360; it.dir = Math.sign(wdx(x, it.x)) || 1; }
   // ブロックの上にあるコインも取れる（チビでもスーパーでも）
   W.coins.forEach((co, k) => {
     if (co.taken || !overlap(top, { cx: co.x, w: 18, t: co.y - 11, b: co.y + 11 })) return;
@@ -1778,7 +1897,7 @@ function hostHandle(m) {
       if (G.rules.lives > 0) { W.score.lives[i]--; if (W.score.lives[i] <= 0) roundWin(1 - i); }
       break;
     case 'respawn': if (W.state === 'play' && !(G.rules.lives > 0 && W.score.lives[i] <= 0)) broadcast({ t: 'pipe', i }); break;
-    case 'stock': if (W.state === 'play' && (m.kind === 'mush' || m.kind === 'flower')) { const it = spawnItem(m.kind, G.players[i].x, 0, 'wait', G.players[i].face, i); it.stockDrop = true; } break;
+    case 'stock': if (W.state === 'play' && (m.kind === 'mush' || m.kind === 'flower' || m.kind === 'mini')) { const it = spawnItem(m.kind, G.players[i].x, 0, 'wait', G.players[i].face, i); it.stockDrop = true; } break;
   }
 }
 function hostUpdate(dt) {
@@ -1943,7 +2062,7 @@ function worldEvent(e) {
     case 'push': { const p = G.players[e.i]; if (p && p.local) p.applyPush(e.dir === -1 ? -1 : 1, !!e.soft); break; }
     case 'pipe': {
       W.pipes = W.pipes.filter((p) => p.i !== e.i);
-      W.pipes.push({ i: e.i, col: PIPE_COLS[e.i], t: 0, life: GAME.PIPE_TIME_R });
+      W.pipes.push({ i: e.i, col: PIPE_COLS[e.i], t: 0, life: GAME.PIPE_TIME_R, d: GAME.PIPE_DELAY_R });   // 画面が明るくなり始めたら下から出てくる
       const p = G.players[e.i];
       if (p && p.local) p.spawnAt(true);
       break;
@@ -2020,7 +2139,7 @@ function guestUpdate(dt) {
 }
 const EST = ['walk', 'shell', 'kick', 'dead', 'flat', 'held'];
 const ETYPE = ['k', 'n', 'r', 'b'];
-const IKIND = ['mush', 'flower', 'starman'];
+const IKIND = ['mush', 'flower', 'starman', 'mini'];
 function hostSnapshot() {
   return {
     t: 'ws',
@@ -2192,7 +2311,8 @@ class CPU {
       if (up === 0 && adx <= 33) cost = adx / 32;
       else if (up > 0 && up <= 140 && adx <= 150) {
         // 上へジャンプ：天井にぶつからずに上がれる列があるときだけ
-        if (dir === 0) { if (clearCol(a.c, b.r - 1, a.r - 1)) cost = 2 + up / 64; }
+        // 真上へ：止まった状態のジャンプは約4マスなので、3マスまで
+        if (dir === 0) { if (up <= 100 && clearCol(a.c, b.r - 1, a.r - 1)) cost = 2 + up / 64; }
         else {
           // 跳び上がる列まで横に歩けて、上がったあと着地点まで横に動けるときだけ
           const cs = colsBetween(a.c, mod(b.c + dir, COLS), dir);
@@ -2408,7 +2528,7 @@ class CPU {
       if (p.wallDir !== 0 && Lv.wall && this.kickCool <= 0 && !this.prev.jump && p.vy > -60 && (wantUp || ty < p.y - 40)) { H.jump = true; this.jumpHoldT = 0.25; this.kickCool = 0.35; }
       if (Lv.spin && p.vy > 60 && !groundBelow(p.x, p.y, 7) && p.canAirSpin() && !this.prev.spin) H.spin = true;
       // 相手の真上ならヒップドロップ
-      if (opp && !opp.dead && W.score.stars[opp.i] > 0 && Lv.gp > 0 && Math.abs(wdx(p.x, opp.x)) < 14 && opp.y > p.y + 24 && opp.y - p.y < 220 && !p.spinJump && Math.random() < Lv.gp) H.down = true;
+      if (opp && !opp.dead && W.score.stars[opp.i] > 0 && Lv.gp > 0 && Math.abs(wdx(p.x, opp.x)) < 14 && opp.y > p.y + 24 && opp.y - p.y < 220 && !p.spinJump && Math.random() < ((p.mini || opp.mini) ? Math.max(Lv.gp, 0.25) : Lv.gp)) H.down = true;   // マメの時・相手がマメの時はヒップドロップを狙いやすい
       // 空中で相手の上に寄せる（つよい）
       if (lv === 2 && this.mode === 'opp' && opp && opp.y > p.y + 10 && p.vy > 0) { const od = wdx(p.x, opp.x); H.left = od < -4; H.right = od > 4; }
     }
@@ -2538,7 +2658,7 @@ function onPauseKey() {
 function resume() { G.paused = false; HUM.pressed = blankIn(); showScreen('none'); }
 
 function advanceLifts(dt) {
-  W.liftT += dt;   // ステージ3の天井と柱もこの時間で動く
+  if (!mechHolding()) W.liftT += dt;   // ステージ3の天井と柱もこの時間で動く（ラウンド開始は土管から出るまで止まっている）
   W.lifts = W.liftCol ? liftsAt(W.liftT) : [];
   const prevK = W.mech ? W.mech.k : 0;
   W.mech = mechAt(W.liftT);
@@ -3040,6 +3160,25 @@ const MUSH = [
   '....SSSSSS....',
 ];
 const MUSH_PAL = { R: '#ff6b3d', W: '#fff1c7', S: '#f8e3c1', e: '#1b1b2a' };
+// マメキノコ（青いキノコ。大きさはミニブロック1個ぶん＝8ドット）
+const MINI_MUSH = [
+  '..BBBB..',
+  '.BBWWBB.',
+  'BWBWWBWB',
+  'BBBBBBBB',
+  '.SSSSSS.',
+  '.SeSSeS.',
+  '.SSSSSS.',
+  '..SSSS..',
+];
+const MINI_MUSH_PAL = { B: '#3a7bff', W: '#e8f2ff', S: '#f8e3c1', e: '#1b1b2a' };
+// マメ状態のキャラ（右向き・8ドット）。0 立ち / 1 走り / 2 ジャンプ / 3 しゃがみ・丸まり
+const MINI_HERO = [
+  ['..HHHH..', '.HHHHHH.', '.HFFeFe.', '.HFFFFF.', '..SBBB..', '.ABBBBA.', '..PPPP..', '..O..O..'],
+  ['..HHHH..', '.HHHHHH.', '.HFFeFe.', '.HFFFFF.', '..SBBB..', '.ABBBBA.', '.PP..PP.', '.O....O.'],
+  ['A.HHHH.A', 'AHHHHHHA', '.HFFeFe.', '.HFFFFF.', '..SBBB..', '..BBBB..', '..PP.PP.', '..O...O.'],
+  ['........', '..HHHH..', '.HHHHHH.', '.HFFeFe.', '.HFFFFF.', '.ASBBBA.', '..PPPP..', '..OOOO..'],
+];
 const FLOWER = [
   '....OOOOOO....',
   '..OOYYYYYYOO..',
@@ -3182,6 +3321,7 @@ function starSprite(size, dim) {
 }
 function itemSprite(kind) {
   if (kind === 'mush') return sprite('mush', MUSH, MUSH_PAL, true);
+  if (kind === 'mini') return sprite('minimush', MINI_MUSH, MINI_MUSH_PAL, true);
   if (kind === 'flower') return sprite('flower', FLOWER, FLOWER_PAL, true);
   const hues = ['#ff5a5a', '#ffb02e', '#ffe14a', '#5adf6a', '#4ab8ff', '#c070ff'], k = Math.floor(G.time * 12) % 6;
   return sprite('starman' + k, STARMAN, { X: hues[k], W: '#ffffff', e: '#1b1b2a' }, true);
@@ -3494,23 +3634,31 @@ function drawTiles() {
 function drawStartPipe(p, front) {
   const blink = p.t > (p.life || GAME.PIPE_TIME) - 0.8 && Math.floor(p.t * 12) % 2 === 0;
   if (blink) return;
-  const x = PX(p.col * TILE), y = PIPE_TOP_ROW * 16 - CAM_PY;
+  // 下からニョキニョキ出てくる（地面より下の部分は描かない。出てくる間は少し左右にゆれる）
+  const off = Math.round(pipeOff(p) / PXS);
+  if (off >= GAME.PIPE_H * 16) return;
+  const rising = off > 0;
+  const x = PX(p.col * TILE) + (rising && Math.floor(p.t * 30) % 2 ? 1 : 0), y = PIPE_TOP_ROW * 16 - CAM_PY + off;
+  const gy = (PIPE_TOP_ROW + GAME.PIPE_H) * 16 - CAM_PY;
   const tl = tileCanvas('pbtl', (k) => paintPipe(k, 'tl', true)), tr = tileCanvas('pbtr', (k) => paintPipe(k, 'tr', true));
   const bl = tileCanvas('pbbl', (k) => paintPipe(k, 'bl', true)), br = tileCanvas('pbbr', (k) => paintPipe(k, 'br', true));
-  if (!front) { for (let r = 1; r < 3; r++) { g.drawImage(bl, x, y + r * 16); g.drawImage(br, x + 16, y + r * 16); } }
+  g.save();
+  if (rising) { g.beginPath(); g.rect(x - 4, -64, 40, gy + 64); g.clip(); }
+  if (!front) { for (let r = 1; r < GAME.PIPE_H; r++) { g.drawImage(bl, x, y + r * 16); g.drawImage(br, x + 16, y + r * 16); } }
   g.drawImage(tl, x, y); g.drawImage(tr, x + 16, y);
-  if (front) { for (let r = 1; r < 3; r++) { g.drawImage(bl, x, y + r * 16); g.drawImage(br, x + 16, y + r * 16); } }
+  if (front) { for (let r = 1; r < GAME.PIPE_H; r++) { g.drawImage(bl, x, y + r * 16); g.drawImage(br, x + 16, y + r * 16); } }
+  g.restore();
+  if (rising && Math.random() < 0.3) dust((p.col + 1) * TILE + rnd(-24, 24), (PIPE_TOP_ROW + GAME.PIPE_H) * TILE, 1);
 }
 // ステージ3の天井（上から下の面まで石がつまっている）と柱（上の面から下まで）
 function drawMech() {
   const m = W.mech; if (!m) return;
   const T = THEME.castle;
-  const jit = m.warn ? (Math.floor(G.time * 30) % 2 ? 1 : -1) : 0;
   const body = tileCanvas('mech', (k) => paintMech(k, T, '')), bot = tileCanvas('mechb', (k) => paintMech(k, T, 'b')), top = tileCanvas('mecht', (k) => paintMech(k, T, 't'));
   const yb = Math.round(m.ceil / PXS) - CAM_PY;
   const c0 = Math.floor(G.camX / TILE) - 1;
   for (let k = 0; k < 18; k++) {
-    const x = Math.round((c0 + k) * 16 - G.camX / PXS) + jit;
+    const x = Math.round((c0 + k) * 16 - G.camX / PXS);
     for (let y = yb - 16, n = 0; y > -16; y -= 16, n++) g.drawImage(n === 0 ? bot : body, x, y);
   }
   const px = PX(m.pcx - m.pw / 2), pt = PY(m.pil);
@@ -3656,6 +3804,14 @@ function spinPhase(p) {
   if (p.spinAnim > 0) { const k = 1 - p.spinAnim / PH.SPIN_ANIM; return (1 - (1 - k) * (1 - k)) * Math.PI * 2; }
   return null;
 }
+// マメ状態のキャラのドット（色はふだんのキャラと同じ。スター中は色が変わる）
+function miniHeroSprite(p, pose, flipping) {
+  const fr = flipping || pose === 'crouch' || pose === 'ball' || pose === 'pound' || pose === 'trip' ? 3 : pose === 'jump' || pose === 'fall' || pose === 'win' || pose === 'dead' || pose === 'slide' ? 2 : pose === 'run' ? (Math.floor(p.runPh * 0.7) % 2 ? 1 : 0) : 0;
+  const pal = heroPal(p), blink = p.blinkT > 0 || pose === 'dead';
+  const key = 'mh' + p.i + fr + (blink ? 'b' : '') + (p.starman > 0 ? 's' + Math.floor((G.time * 10) % 6) : '');
+  const rows = blink ? MINI_HERO[fr].map((r) => r.replace(/e/g, 'F')) : MINI_HERO[fr];
+  return sprite(key, rows, { H: pal.H, F: pal.F, e: pal.e, S: pal.S, B: pal.B, A: pal.A, P: pal.P, O: pal.O }, true);
+}
 function isCarrying(p) { return W.enemies.some((e) => e.st === 'held' && e.holder === p.i); }
 function drawPlayer(p, labelText) {
   const x = PX(p.x), y = PY(p.y);
@@ -3680,20 +3836,23 @@ function drawPlayer(p, labelText) {
     case 'trip': o.armF = 2.9; o.armB = 2.5; o.legF = -0.25; o.legB = 0.35; o.mouth = 'o'; o.blink = true; break;
   }
   if (p.stun > 0 && pose !== 'dead') o.mouth = 'o';
+  // 3段ジャンプの3段目：体を丸めて前に宙返り
+  const flipping = p.flip && !p.dead && p.flipT < PH.FLIP_T && (pose === 'jump' || pose === 'fall');
+  if (flipping) { o.legF = 1.3; o.legB = -1.0; o.armF = 0.9; o.armB = -0.9; o.mouth = 'open'; }
   const carry = isCarrying(p) || (p.local && p.carry);
   if (carry && pose !== 'dead') { o.armF = 1.5; o.armB = 1.3; }
-  const spr = composeHero(p.i, p, o);
+  const spr = p.mini ? miniHeroSprite(p, pose, flipping) : composeHero(p.i, p, o);
   g.save();
   if (p.inv > 0 && p.starman <= 0 && !p.dead && Math.floor(G.time * 16) % 2 === 0) g.globalAlpha = 0.35;
   // 土管の中に入っている部分は隠す
-  const clipY = p.emerge > 0 ? PIPE_TOP_ROW * 16 - CAM_PY : p.warpClip > 0 ? Math.round(p.warpClip / PXS) - CAM_PY : null;
+  const clipY = p.emerge > 0 ? PIPE_TOP_ROW * 16 - CAM_PY + Math.round(pipeOffOf(p.i) / PXS) : p.warpClip > 0 ? Math.round(p.warpClip / PXS) - CAM_PY : null;
   if (clipY !== null) { g.beginPath(); g.rect(x - 20, -40, 40, clipY + 40); g.clip(); }
   g.translate(x, y);
   let fx = p.face;
   const sp = spinPhase(p);
   if (pose === 'trip') {
     // ずっこけ：すべる向きに頭を向けて、うつぶせに倒れる
-    const d = p.face, len = p.power === 0 ? 18 : 27;
+    const d = p.face, len = p.mini ? 8 : p.power === 0 ? 18 : 27;
     g.translate(-d * Math.round(len / 2), -6);
     g.rotate(d * Math.PI / 2);
     g.scale(d, 1);
@@ -3702,12 +3861,14 @@ function drawPlayer(p, labelText) {
     const sq = p.squash, sxs = 1 + (1 - sq) * 0.55;
     g.scale(fx * sxs, sq);
     if (crouchSq) g.scale(1.08, p.hurtPose === 'stomp' && p.stun > 0 ? 0.6 : 0.72);
-    if (pose === 'ball') { const h = p.power === 0 ? 7 : 10; g.translate(0, -h); g.rotate(Math.round(clamp(p.gpT / PH.GP_WAIT, 0, 1) * 8) * Math.PI / 4); g.translate(0, h); }
+    if (pose === 'ball') { const h = p.mini ? 4 : p.power === 0 ? 7 : 10; g.translate(0, -h); g.rotate(Math.round(clamp(p.gpT / PH.GP_WAIT, 0, 1) * 8) * Math.PI / 4); g.translate(0, h); }
+    if (flipping) { const h = p.mini ? 4 : p.power === 0 ? 8 : 12, a = clamp(p.flipT / PH.FLIP_T, 0, 1); g.translate(0, -h); g.rotate(Math.round(a * 16) * Math.PI / 8); g.translate(0, h); }
   }
-  g.drawImage(spr, -HOX, -HOY);
+  if (p.mini) g.drawImage(spr, -Math.floor(spr.width / 2), -spr.height + 1);
+  else g.drawImage(spr, -HOX, -HOY);
   g.restore();
   if (carry && !p.dead && clipY === null) drawHeldShell(p);
-  const hgt = pose === 'trip' ? 10 : p.power === 0 ? 18 : 27;   // ずっこけ中は寝ているぶん低く
+  const hgt = pose === 'trip' ? (p.mini ? 5 : 10) : p.mini ? 9 : p.power === 0 ? 18 : 27;   // ずっこけ中は寝ているぶん低く
   // スピンのきらめき
   if (sp !== null && !p.dead) {
     g.fillStyle = 'rgba(170,255,240,.85)';
