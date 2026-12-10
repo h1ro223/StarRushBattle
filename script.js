@@ -27,7 +27,7 @@ const USE_RENDER_SERVER = false;
 const SERVER_HOST = 'h1ro-game-server.onrender.com';
 const SERVER_URL = 'https://' + SERVER_HOST;
 const NET_PATH = '/star';
-const NET_VER = 7;   // v6でコース選択・敵の再出現・READY画面などが増えたので6（古い版とはつながらない）
+const NET_VER = 8;   // v6でコース選択・敵の再出現・READY画面などが増えたので6（古い版とはつながらない）
 const PEER_PREFIX = USE_RENDER_SERVER ? 'h1ro-srb-' : 'h1ro223-srb2-';
 // TURN（中継サーバー）：スマホの携帯回線どうしなど、直接つながらない時だけ Metered の中継を使う
 //  TURN_APP … Metered のアプリ名（管理画面の「xxx.metered.live」の xxx の部分）
@@ -699,8 +699,8 @@ function solid(c, r) {
   c = mod(c, COLS);
   const ch = W.tiles[r][c];
   if (ch !== '.' && ch !== '=') return true;
-  // スタート土管：下からニョキニョキ出てくる途中は、半分以上出たマスだけ固い
-  for (const p of W.pipes) if (c >= p.col && c < p.col + 2 && r >= PIPE_TOP_ROW && r <= PIPE_TOP_ROW + 2 && (r + 1) * TILE > PIPE_TOP_ROW * TILE + pipeOff(p) + TILE / 2) return true;
+  // スタート土管：下からニョキニョキ出てくる途中は、土管の上面より下にあるマスだけ固い（上に立つ人はリフトのように押し上げる）
+  for (const p of W.pipes) if (c >= p.col && c < p.col + 2 && r >= PIPE_TOP_ROW && r <= PIPE_TOP_ROW + 2 && r * TILE >= PIPE_TOP_ROW * TILE + pipeOff(p) - 0.5) return true;
   return false;
 }
 // スタート土管が、出きった位置よりどれだけ下にあるか（0＝出きった）。ゆっくり出始めて、最後はゆっくり止まる
@@ -1096,6 +1096,16 @@ class Player {
         if (this.py <= l.y + (l.pad || sp) + 1 && this.y >= l.y - 0.5 && this.y <= l.y + (l.deep || LIFT_H)) { this.y = l.y; this.onLift = l.id; break; }
       }
     }
+    // 土管が下からニョキニョキ出てくる時：その上（土管の位置）に立っている人は、リフトのように一緒に押し上げる
+    if (this.vy >= 0) {
+      for (const pp of W.pipes) {
+        if (pp.i === this.i && this.emerge > 0) continue;
+        const off = pipeOff(pp); if (off <= 0) continue;
+        const top = PIPE_TOP_ROW * TILE + off;
+        if (Math.abs(wdx((pp.col + 1) * TILE, this.x)) >= TILE + this.w / 2 - 2) continue;
+        if (this.y >= top - 0.5 && this.y <= top + 40) { this.y = top; this.vy = 0; this.onLift = 'pipe' + pp.i; break; }
+      }
+    }
     const fl = this.x - this.w / 2 + 0.5, fr = this.x + this.w / 2 - 0.5, frow = Math.floor((this.y + 1) / TILE);
     this.onGround = this.vy >= 0 && (rowSolid(frow, fl, fr) || (rowSemi(frow, fl, fr) && Math.abs(this.y - frow * TILE) < 0.6) || this.onLift !== null);
     if (this.onGround && this.tripFly) {
@@ -1112,7 +1122,11 @@ class Player {
     }
     this.detectWall(L, R);
     // ステージ3：下がってきた天井に押される。下が地面でにげ場がなければつぶされてミス
-    if (W.mech && W.state === 'play' && ceilPush(this, this.w, this.h)) { this.crushed(); return; }
+    //  立っている所から下へ押し出される時（すり抜け足場の上など）も、すり抜けずにつぶされる
+    if (W.mech && W.state === 'play') {
+      const y0 = this.y, stand = this.onGround;
+      if (ceilPush(this, this.w, this.h) || (stand && this.y > y0 + 0.5)) { this.crushed(); return; }
+    }
     if (this.onGround && Math.abs(this.vx) > 1) this.runPh += Math.abs(this.vx) * dt * 0.085;
     // スピン可能になった瞬間（タッチのSPINボタン用）
     const ready = this.onGround || this.canAirSpin();
@@ -1451,7 +1465,9 @@ class Player {
       this.power = this.power === 2 ? 1 : 0; sfx('down');
     }
     // マメ状態は、ヒップドロップされたり、ファイア（爆風も）に当たるとミス
-    if (this.mini && (kind === 'pound' || kind === 'fire')) { this.die(false); return true; }
+    if (this.mini && (kind === 'pound' || kind === 'fire' || kind === 'boom')) { this.die(false); return true; }
+    // ボム兵の爆風：チビもミス（スーパー・ファイアは、ファイアに当たった時と同じ）
+    if (kind === 'boom') { if (this.power === 0) { this.die(false); return true; } kind = 'fire'; }
     const preVx = this.vx;   // ぶつかる直前の自分の速さ（走っていたら遠くまですべる）
     this.jumpN = 0; this.flip = false;
     this.gp = 0; this.hover = 0; this.recover = 0; this.spinJump = false; this.spinAnim = 0;
@@ -1792,7 +1808,7 @@ function explodeBomb(e) {
   const area = { cx, w: R * 2, t: cy - R, b: cy + R };
   for (const p of G.players) {
     if (p.dead || p.emerge > 0 || p.warpClip > 0 || p.starman > 0) continue;
-    if (overlap(area, p.hurtBox())) sendHit(p, 'fire', 1, cx);
+    if (overlap(area, p.hurtBox())) sendHit(p, 'boom', 1, cx);   // 爆風：チビ・マメはミス。それ以外はファイアと同じ
   }
   for (const o of W.enemies) {
     if (o === e || o.gone || o.st === 'dead' || o.st === 'flat' || o.spawn > 0) continue;
@@ -2914,9 +2930,9 @@ function advanceLifts(dt) {
 }
 function bigStarY(x, by) {
   const m = W.mech; if (!m) return by;
-  let y = by;
-  if (Math.abs(wdx(m.pcx, x)) < m.pw / 2 + 4) y = Math.min(y, m.pil - 28);
-  return y;   // 天井には押されない（天井より手前に描くので、元の位置にとどまる）
+  // 天井にも柱にも押されない：出た高さにずっととどまる（柱や天井より手前に描く）
+  //  右下の柱の上に出たスターは、柱が沈み込むまで取れない
+  return by;
 }
 // 画面の暗転（DOMの黒い幕）：ステージを選んだ時・次のラウンドの前。w秒そのまま → d秒で真っ暗 → cb
 const FADE = { on: false, t: 0, w: 0, d: 1, cb: null, hold: 0 };
@@ -4790,7 +4806,7 @@ function onNetMsg(m) {
     case 'ws': if (!Net.isHost && G.running) guestApplySnapshot(m); break;
     case 'ev': if (!Net.isHost && G.running) worldEvent(m.e); break;
     case 'rq': if (Net.isHost && G.running && m.m && typeof m.m === 'object') { m.m.i = 1; hostHandle(m.m); } break;
-    case 'hit': if (G.running) { const me = G.players[G.me]; if (me && me.local && ['stomp', 'pound', 'fire', 'star', 'bump'].includes(m.k)) me.applyHit(m.k, clamp(m.n | 0, 1, 3), +m.fx || 0); } break;
+    case 'hit': if (G.running) { const me = G.players[G.me]; if (me && me.local && ['stomp', 'pound', 'fire', 'boom', 'star', 'bump'].includes(m.k)) me.applyHit(m.k, clamp(m.n | 0, 1, 3), +m.fx || 0); } break;
     case 'fb': if (G.running) { const o = m.o === 1 ? 1 : 0; if (!G.players[o].local) W.fbs.push({ o, x: +m.x || 0, y: +m.y || 0, vx: +m.vx || 0, vy: +m.vy || 0, t: 0 }); } break;
     case 'bye': Net.onClosed(); break;
   }
