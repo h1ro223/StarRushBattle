@@ -34,11 +34,11 @@
       <div class="panel title-panel">
         <h1 class="logo"><canvas id="logo" width="168" height="64"></canvas><span class="ltxt">STAR RUSH BATTLE</span></h1>
         <p class="tag">スターを奪い合え！ 2人対戦アクション</p>
-        <button class="btn" data-act="cpu">CPUとたいせん</button>
-        <button class="btn" data-act="online">オンラインたいせん</button>
+        <button class="btn" data-act="cpu">CPUと対戦</button>
+        <button class="btn" data-act="online">オンライン対戦</button>
         <button class="btn" data-act="test">テストプレイ</button>
-        <button class="btn sub" data-act="settings">せってい</button>
-        <button class="btn sub" data-act="howto">あそびかた</button>
+        <button class="btn sub" data-act="settings">設定</button>
+        <button class="btn sub" data-act="howto">遊び方</button>
         <div class="credit">
           <a href="https://github.com/h1ro223" target="_blank" rel="noopener">made by hiro / ヒロ</a>
           <p class="note">※このサイトは非公式のファンメイド作品です。任天堂株式会社とは関係ありません。「New Super Mario Bros.」「マリオ」「ルイージ」は任天堂の登録商標です。</p>
@@ -49,10 +49,10 @@
     <!-- CPU戦の設定（ルール設定） -->
     <section id="s-cpu" class="screen">
       <div class="panel">
-        <h2>CPUとたいせん</h2>
+        <h2>CPUと対戦</h2>
         <div class="rules" data-scope="cpu"></div>
         <button class="btn ok-btn" data-act="cpu-start">OK</button>
-        <button class="btn sub" data-back>もどる</button>
+        <button class="btn sub" data-back>戻る</button>
       </div>
     </section>
 
@@ -60,40 +60,40 @@
     <section id="s-test" class="screen">
       <div class="panel">
         <h2>テストプレイ</h2>
-        <p class="hint">2Pは動きません。ふんだりヒップドロップしたりして、いろいろな動きを確かめよう！</p>
+        <p class="hint">2Pは動きません。踏んだりヒップドロップしたりして、色々な動きを確かめよう！</p>
         <div class="rules" data-scope="test"></div>
         <button class="btn ok-btn" data-act="test-start">OK</button>
-        <button class="btn sub" data-back>もどる</button>
+        <button class="btn sub" data-back>戻る</button>
       </div>
     </section>
 
     <!-- ステージ選択（コース：毎回選ぶ） -->
     <section id="s-stage" class="screen">
       <div class="panel stage-panel">
-        <h2 id="stage-title">ステージをえらぶ</h2>
+        <h2 id="stage-title">ステージを選ぶ</h2>
         <div id="stage-list" class="stages"></div>
-        <button class="btn sub" id="stage-back" data-back>もどる</button>
+        <button class="btn sub" id="stage-back" data-back>戻る</button>
       </div>
     </section>
 
     <!-- オンライン -->
     <section id="s-online" class="screen">
       <div class="panel">
-        <h2>オンラインたいせん</h2>
-        <div class="row"><span>なまえ</span><input id="net-name" type="text" maxlength="10" placeholder="ななし" autocomplete="off"></div>
+        <h2>オンライン対戦</h2>
+        <div class="row"><span>名前</span><input id="net-name" type="text" maxlength="10" placeholder="名無し" autocomplete="off"></div>
         <p id="net-status" class="status">サーバーを確認中…</p>
-        <button class="btn" id="net-quick">おまかせで入る</button>
+        <button class="btn" id="net-quick">お任せで入る</button>
         <div class="rooms-head"><span>公開ルーム</span><button class="mini" id="net-refresh">更新</button></div>
         <div id="net-rooms" class="rooms"><p class="empty">読み込み中…</p></div>
         <div class="make">
           <div class="seg" id="net-pub"><button data-v="1">公開</button><button data-v="0">プライベート</button></div>
-          <button class="btn" id="net-host">部屋をつくる</button>
+          <button class="btn" id="net-host">部屋を作る</button>
         </div>
         <div class="join">
-          <input id="net-code" type="text" inputmode="numeric" maxlength="4" placeholder="部屋番号(4けた)" autocomplete="off">
+          <input id="net-code" type="text" inputmode="numeric" maxlength="4" placeholder="部屋番号(4桁)" autocomplete="off">
           <button class="btn" id="net-join">番号で入る</button>
         </div>
-        <button class="btn sub" data-back>もどる</button>
+        <button class="btn sub" data-back>戻る</button>
       </div>
     </section>
 
@@ -114,7 +114,7 @@
     <!-- 設定 -->
     <section id="s-settings" class="screen">
       <div class="panel">
-        <h2>せってい</h2>
+        <h2>設定</h2>
         <div class="row"><span>A/B 入れ替え</span><div class="seg" data-key="swapAB"><button data-v="0">OFF</button><button data-v="1">ON</button></div></div>
         <div class="row"><span>X/Y 入れ替え</span><div class="seg" data-key="swapXY"><button data-v="0">OFF</button><button data-v="1">ON</button></div></div>
         <div class="row"><span>空中ジャンプ→スピン</span><div class="seg" data-key="airSpin"><button data-v="0">OFF</button><button data-v="1">ON</button></div></div>
@@ -122,34 +122,35 @@
         <div class="row"><span>BGM</span><div class="seg" data-key="bgm"><button data-v="0">OFF</button><button data-v="1">ON</button></div></div>
         <div class="row"><span>効果音</span><div class="seg" data-key="se"><button data-v="0">OFF</button><button data-v="1">ON</button></div></div>
         <p class="hint">コントローラー：A・B ジャンプ / Y ダッシュ・ファイア（押したまま甲羅を持つ） / X・L・R・ZL・ZR スピン / − アイテムストック / ＋ ポーズ<br>A/B入れ替え＝メニューの決定ともどる、X/Y入れ替え＝ダッシュとスピンを入れ替え<br>スマホ：スティックの倒し具合で歩く速さが変わり、端まで倒すとダッシュ（だんだん速くなる）<br>PC：WASD移動・Shiftダッシュ・左クリックでファイア</p>
-        <button class="btn sub" data-back>もどる</button>
+        <button class="btn sub" data-back>戻る</button>
       </div>
     </section>
 
     <!-- 遊び方 -->
     <section id="s-howto" class="screen">
       <div class="panel howto">
-        <h2>あそびかた</h2>
-        <p>先にスターを集めたほうがラウンドの勝ち！ 相手をふむとスターを1つ、ヒップドロップで3つ落とさせられるよ。</p>
+        <h2>遊び方</h2>
+        <p>先にスターを集めたほうがラウンドの勝ち！ 相手を踏むとスターを1つ、ヒップドロップで3つ落とさせられるよ。</p>
         <p>スター状態で相手にぶつかると、相手は1段階パワーダウン（チビならミス）！</p>
         <table>
-          <tr><th>いどう</th><td>← → / A D</td></tr>
+          <tr><th>移動</th><td>← → / A D</td></tr>
           <tr><th>ジャンプ</th><td>↑ / W / Space / Z / K</td></tr>
           <tr><th>ダッシュ・ファイア</th><td>Shift / X / J（ファイアは左クリックでもOK）</td></tr>
           <tr><th>スピン</th><td>C / L（空中でジャンプでもOK。ファイア状態で地上スピンすると左右にファイア）</td></tr>
           <tr><th>しゃがみ / ヒップドロップ</th><td>↓ / S（空中で）</td></tr>
           <tr><th>ヒップキャンセル</th><td>急降下中に ↑</td></tr>
-          <tr><th>こうらを持つ・投げる</th><td>ダッシュを押したままこうらにさわる → はなして投げる</td></tr>
+          <tr><th>甲羅を持つ・投げる</th><td>ダッシュを押したまま甲羅に触る → 離して投げる</td></tr>
           <tr><th>ワープ土管</th><td>土管の上で ↓</td></tr>
           <tr><th>ストックアイテム</th><td>E（下の丸い枠をクリック・タップでもOK）</td></tr>
           <tr><th>ポーズ</th><td>Esc / P</td></tr>
         </table>
         <p>コインを8枚集めると、アイテムが頭の上で少し待ってから降ってくる（ストックを使ったときも同じ）。アイテムブロックからはキノコかファイアフラワー！</p>
-        <p>止まっている相手に歩いてぶつかってもスターは落ちないよ。向かい合って歩いてぶつかったり、走ってぶつかると、おたがい1つずつ落とす。ミスするとスターは画面の上まで飛んでいく！</p>
-        <p>ステージ2はリフトで上へ。カメ（ノコノコ）はブロックの下から叩くと甲羅になるよ。けった甲羅はレンガをこわす！</p>
-        <p>ステージ3は城。ときどき天井が下がってきて、はさまれるとミス！　右下の柱も天井といっしょに上下するよ。ボム兵はふむと火がついて5秒で爆発。甲羅みたいに持って投げたり、けったりできる。</p>
+        <p>止まっている相手に歩いてぶつかってもスターは落ちないよ。向かい合って歩いてぶつかったり、走ってぶつかると、お互い1つずつ落とす。ミスするとスターは画面の上まで飛んでいく！</p>
+        <p>ステージ2はリフトで上へ。カメ（ノコノコ）はブロックの下から叩くと甲羅になるよ。蹴った甲羅はレンガを壊す！</p>
+        <p>ステージ3は城。ときどき天井が下がってきて、挟まれるとミス！　右下の柱も天井と一緒に上下するよ。ボム兵は踏むと火が付いて5秒で爆発。甲羅みたいに持って投げたり、蹴ったりできる。</p>
+        <p>ステージ4はアイス。氷の地面と氷ブロックはよく滑るよ。キラー大砲からは近くのプレイヤーへキラーが飛んでくる（踏めるけどファイアは効かない）。スピンブロックに乗ってしばらくすると回り出して、ジャンプで大きくスピンジャンプ！　空中で↓を押すとドリルスピンで急降下（レンガも壊せる）。</p>
         <p>スマホはスティックの倒し具合で速さが変わり、端まで倒すとダッシュ。コントローラーは A・B ジャンプ / Y ダッシュ / X・L・R・ZL・ZR スピン / − アイテム。</p>
-        <button class="btn sub" data-back>もどる</button>
+        <button class="btn sub" data-back>戻る</button>
       </div>
     </section>
 
@@ -157,8 +158,8 @@
     <section id="s-pause" class="screen">
       <div class="panel">
         <h2 id="pause-title">ポーズ</h2>
-        <button class="btn" data-act="resume">つづける</button>
-        <button class="btn sub" data-act="settings">せってい</button>
+        <button class="btn" data-act="resume">続ける</button>
+        <button class="btn sub" data-act="settings">設定</button>
         <button class="btn sub" data-act="quit">タイトルへ</button>
       </div>
     </section>
@@ -168,7 +169,7 @@
       <div class="panel">
         <h2 id="result-title">WIN!</h2>
         <p id="result-sub" class="status"></p>
-        <button class="btn" data-act="again" id="result-again">もういちど</button>
+        <button class="btn" data-act="again" id="result-again">もう一度</button>
         <button class="btn sub" data-act="quit">タイトルへ</button>
       </div>
     </section>
