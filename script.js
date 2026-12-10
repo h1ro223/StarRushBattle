@@ -29,6 +29,11 @@ const SERVER_URL = 'https://' + SERVER_HOST;
 const NET_PATH = '/star';
 const NET_VER = 4;   // v4.3でステージ3（城）・ボム兵が増えたので4（古い版とはつながらない）
 const PEER_PREFIX = USE_RENDER_SERVER ? 'h1ro-srb-' : 'h1ro223-srb2-';
+// TURN（中継サーバー）：スマホの携帯回線どうしなど、直接つながらない時だけ Metered の中継を使う
+//  TURN_APP … Metered のアプリ名（管理画面の「xxx.metered.live」の xxx の部分）
+//  TURN_KEY … Metered の APIキー。空のままなら中継なし（今までどおり直接つなぐだけ）
+const TURN_APP = 'baibai-island';
+const TURN_KEY = '';
 const PUB_SLOTS = ['9001', '9002', '9003', '9004', '9005', '9006', '9007', '9008']; // 公開ルーム用の番号
 const INVITE_URL = '';             // 空ならこのページのURL
 const ROOM_POST_MS = 5000, ROOM_POLL_MS = USE_RENDER_SERVER ? 4000 : 9000;
@@ -134,7 +139,8 @@ const STAGES = [
       ceil0: 4, ceil1: 10,        // 天井の下の面：上にいるとき 4行目の上 → 下がると 10行目の上（赤いライン）
       pc: 53, pw: 2,              // 柱：53〜54列
       pil0: 8, pil1: 14,          // 柱の上の面：上がると 8行目（まわりの地形より2マス上） → 下がると 14行目（地面と同じ）
-      up: 7, down: 1.4, hold: 2.6, rise: 2.6,   // 上で待つ → 下がる → 下で待つ → 上がる（秒）
+      up: 2.5, down: 9, hold: 0.5, rise: 9,     // 上で待つ → 下がる → 下で待つ → 上がる（秒）
+      ramp: 1.6,                                // 動き出しと止まる前に、ゆっくり加速・減速する時間（秒）
     },
     rows: [
       '...............................................................',
@@ -601,10 +607,25 @@ function solid(c, r) {
 // すり抜け足場（下からは通れて、上には乗れる）
 function semi(c, r) { return r >= 0 && r < ROWS && W.tiles[r][mod(c, COLS)] === '='; }
 function standable(c, r) { return solid(c, r) || semi(c, r); }
-function colSolid(c, t, b) { const r0 = Math.floor(t / TILE), r1 = Math.floor(b / TILE); for (let r = r0; r <= r1; r++) if (solid(c, r)) return true; return false; }
+// ミニブロック h はマスの上半分だけが固い（下半分はマメキノコで通れるすき間）
+const HALF_T = TILE / 2;
+function isHalf(c, r) { return r >= 0 && r < ROWS && W.tiles[r][mod(c, COLS)] === 'h'; }
+function colSolid(c, t, b) { const r0 = Math.floor(t / TILE), r1 = Math.floor(b / TILE); for (let r = r0; r <= r1; r++) if (solid(c, r) && !(isHalf(c, r) && t >= r * TILE + HALF_T)) return true; return false; }
+// 上から着地：ミニブロックは、前のフレームで足が上半分より上にあった時だけ乗る
+function rowLand(r, l, rr, py) { const c0 = Math.floor(l / TILE), c1 = Math.floor(rr / TILE); for (let c = c0; c <= c1; c++) if (solid(c, r) && (!isHalf(c, r) || py <= r * TILE + HALF_T)) return true; return false; }
+// 頭をぶつける：ぶつかった面の y（ミニブロックは上半分の下の面）。ぶつからなければ -1
+function rowHead(r, l, rr, top) {
+  const c0 = Math.floor(l / TILE), c1 = Math.floor(rr / TILE); let y = -1;
+  for (let c = c0; c <= c1; c++) {
+    if (!solid(c, r)) continue;
+    if (isHalf(c, r)) { if (top < r * TILE + HALF_T) y = Math.max(y, r * TILE + HALF_T); }
+    else y = Math.max(y, (r + 1) * TILE);
+  }
+  return y;
+}
 function rowSolid(r, l, rr) { const c0 = Math.floor(l / TILE), c1 = Math.floor(rr / TILE); for (let c = c0; c <= c1; c++) if (solid(c, r)) return true; return false; }
 function rowSemi(r, l, rr) { const c0 = Math.floor(l / TILE), c1 = Math.floor(rr / TILE); for (let c = c0; c <= c1; c++) if (semi(c, r)) return true; return false; }
-function boxSolid(l, t, r, b) { for (let row = Math.floor(t / TILE); row <= Math.floor(b / TILE); row++) for (let c = Math.floor(l / TILE); c <= Math.floor(r / TILE); c++) if (solid(c, row)) return true; return false; }
+function boxSolid(l, t, r, b) { for (let row = Math.floor(t / TILE); row <= Math.floor(b / TILE); row++) for (let c = Math.floor(l / TILE); c <= Math.floor(r / TILE); c++) if (solid(c, row) && !(isHalf(c, row) && t >= row * TILE + HALF_T)) return true; return false; }
 // 敵・アイテム用の移動
 function bodyMove(o, w, h, dt) {
   const res = { hx: false, land: false, head: false };
@@ -617,8 +638,8 @@ function bodyMove(o, w, h, dt) {
   const py = o.y;
   o.y += o.vy * dt;
   l = o.x - w / 2 + 0.5; r = o.x + w / 2 - 0.5;
-  if (o.vy > 0) { const row = Math.floor(o.y / TILE); if (rowSolid(row, l, r) || (rowSemi(row, l, r) && py <= row * TILE + 0.5)) { o.y = row * TILE; res.land = true; } }
-  else if (o.vy < 0) { const row = Math.floor((o.y - h) / TILE); if (rowSolid(row, l, r)) { o.y = (row + 1) * TILE + h; res.head = true; } }
+  if (o.vy > 0) { const row = Math.floor(o.y / TILE); if (rowLand(row, l, r, py) || (rowSemi(row, l, r) && py <= row * TILE + 0.5)) { o.y = row * TILE; res.land = true; } }
+  else if (o.vy < 0) { const row = Math.floor((o.y - h) / TILE), hy = rowHead(row, l, r, o.y - h); if (hy >= 0) { o.y = hy + h; res.head = true; } }
   return res;
 }
 const groundBelow = (x, y, rows) => { const c = Math.floor(x / TILE), r0 = Math.floor(y / TILE); for (let r = r0; r < r0 + rows; r++) if (standable(c, r)) return true; return false; };
@@ -639,27 +660,38 @@ function liftsAt(t) {
   return out;
 }
 // ---- ステージ3：下がってくる天井と、上下する柱（リフトと同じく時間から位置が決まるので全端末で同じ）----
+// 0〜T秒で 0→1 に進む。最初の ramp 秒でだんだん速く → 一定の速さ → 最後の ramp 秒でだんだん遅くなって止まる
+function easeMove(u, T, ramp) {
+  const a = Math.min(ramp, T / 2), v = 1 / (T - a);   // 一定の速さ（1秒あたり）
+  if (u <= 0) return 0;
+  if (u >= T) return 1;
+  if (u < a) return 0.5 * v * u * u / a;
+  if (u > T - a) { const w = T - u; return 1 - 0.5 * v * w * w / a; }
+  return v * (u - a / 2);
+}
 function mechK(t, M) {   // 0＝上にいる / 1＝下にいる
-  const per = M.up + M.down + M.hold + M.rise, ph = mod(t, per);
+  const per = M.up + M.down + M.hold + M.rise, ph = mod(t, per), ramp = M.ramp || 0;
   if (ph < M.up) return 0;
-  if (ph < M.up + M.down) { const q = (ph - M.up) / M.down; return q * q; }   // だんだん速く下がる
+  if (ph < M.up + M.down) return easeMove(ph - M.up, M.down, ramp);
   if (ph < M.up + M.down + M.hold) return 1;
-  return 1 - (ph - M.up - M.down - M.hold) / M.rise;
+  return 1 - easeMove(ph - M.up - M.down - M.hold, M.rise, ramp);
 }
 function mechAt(t) {
   const M = STG.mech; if (!M) return null;
   const k = mechK(t, M), per = M.up + M.down + M.hold + M.rise, ph = mod(t, per);
   return {
-    k, ph, warn: ph > M.up - 1.0 && ph < M.up,       // 下がる直前（ガタガタゆれる）
+    k, ph, warn: ph > M.up - 0.8 && ph < M.up,       // 下がる直前（ガタガタゆれる）
     ceil: (M.ceil0 + k * (M.ceil1 - M.ceil0)) * TILE,
     pil: (M.pil0 + k * (M.pil1 - M.pil0)) * TILE,
     pcx: (M.pc + M.pw / 2) * TILE, pw: M.pw * TILE,
   };
 }
-// あと何秒以内に天井が下がり始めるか（もう下がっている時も true）
-function crushSoon(sec) {
-  const M = STG.mech; if (!M || !W.mech) return false;
-  return W.mech.k > 0 || W.mech.ph > M.up - sec;
+// 天井の下の面が高さ y まで下りてくるのは何秒後か（12秒先までに来なければ Infinity）
+function ceilTimeTo(y) {
+  if (!STG.mech || !W.mech) return Infinity;
+  if (W.mech.ceil >= y) return 0;
+  for (let d = 0.1; d <= 12; d += 0.1) { const m = mechAt(W.liftT + d); if (m.ceil >= y) return d; }
+  return Infinity;
 }
 // 体が柱の横にめりこんでいるか（-1：柱の左 / 1：柱の右 / 0：なし）。足が柱の上面より上なら乗っているだけ
 function pillarHit(x, y, w) {
@@ -1031,12 +1063,12 @@ class Player {
     const l = this.x - this.w / 2 + 0.5, r = this.x + this.w / 2 - 0.5;
     if (dy > 0) {
       const row = Math.floor(this.y / TILE);
-      if (rowSolid(row, l, r)) { this.y = row * TILE; }
+      if (rowLand(row, l, r, this.py)) { this.y = row * TILE; }
       else if (rowSemi(row, l, r) && this.py <= row * TILE + 0.5) { this.y = row * TILE; }   // すり抜け足場には上からだけ乗る
     } else {
-      const row = Math.floor((this.y - this.h) / TILE);
-      if (rowSolid(row, l, r)) {
-        this.y = (row + 1) * TILE + this.h; this.vy = 0;
+      const row = Math.floor((this.y - this.h) / TILE), hy = rowHead(row, l, r, this.y - this.h);
+      if (hy >= 0) {
+        this.y = hy + this.h; this.vy = 0;
         let c = Math.floor(this.x / TILE);
         if (!solid(c, row)) c = solid(Math.floor(l / TILE), row) ? Math.floor(l / TILE) : Math.floor(r / TILE);
         this.headBump(mod(c, COLS), row);
@@ -2261,10 +2293,12 @@ class CPU {
       if (!this.wanderSpot || this.wanderT <= 0) { this.wanderSpot = this.spots[(Math.random() * this.spots.length) | 0] || W.points[0]; this.wanderT = 3; }
       t = this.wanderSpot; mode = 'wander';
     }
-    // ステージ3：天井が下がってくる前に、天井が届かない低い足場へ逃げる
-    if (W.mech && crushSoon(this.lv === 0 ? 1.0 : 2.2)) {
-      const safeY = STG.mech.ceil1 * TILE + HB.H + 4;
-      if (t.y < safeY || p.y < safeY) {
+    // ステージ3：天井が自分（目標）の高さまで下りてくる前に、天井が届かない低い足場へ逃げる
+    if (W.mech) {
+      const safeY = STG.mech.ceil1 * TILE + HB.H + 4, margin = this.lv === 0 ? 1.2 : this.lv === 1 ? 2.0 : 2.6;
+      const meDanger = p.y < safeY && ceilTimeTo(p.y - HB.H - 2) < margin;
+      const tgDanger = t.y < safeY && ceilTimeTo(t.y - HB.H - 2) < margin + Math.abs(wdx(p.x, t.x)) / PH.RUN;
+      if (meDanger || tgDanger) {
         let best = null, bd = 1e9;
         for (const sp of this.spots) { if (sp.y < safeY) continue; const d = Math.abs(wdx(p.x, sp.x)) + Math.abs(sp.y - p.y) * 0.6; if (d < bd) { bd = d; best = sp; } }
         if (best) { t = best; mode = 'safe'; }
@@ -3196,19 +3230,24 @@ function paintQ(c, f, blue) {
   const Q = ['.WWWW.', 'WW..WW', '....WW', '...WW.', '..WW..', '..WW..', '......', '..WW..'];
   for (let j = 0; j < Q.length; j++) for (let i = 0; i < 6; i++) if (Q[j][i] === 'W') { rect(c, 5 + i + 1, 4 + j + 1, 1, 1, Q0.sh); rect(c, 5 + i, 4 + j, 1, 1, '#ffffff'); }
 }
-// ミニブロック（下半分だけ。マメキノコで通る道）
+// ミニブロック（上半分だけの青いブロック。下のすき間はマメキノコで通る道）
 function paintMini(c, T) {
-  rect(c, 0, 8, 16, 8, T.dirtD);
-  rect(c, 0, 8, 7, 7, T.dirt); rect(c, 8, 8, 8, 7, T.dirt);
-  rect(c, 0, 8, 7, 1, T.dirtL); rect(c, 8, 8, 8, 1, T.dirtL);
-  rect(c, 0, 8, 16, 1, T.grassL || T.dirtL);
+  const B = T.brick || '#3a5cd0', D = T.brickD || '#16267a', L = T.brickL || '#8aa4ff';
+  rect(c, 0, 0, 16, 8, D);
+  rect(c, 1, 0, 6, 7, B); rect(c, 9, 0, 6, 7, B);
+  rect(c, 1, 0, 6, 1, L); rect(c, 9, 0, 6, 1, L); rect(c, 1, 0, 1, 6, L); rect(c, 9, 0, 1, 6, L);
+  rect(c, 0, 7, 16, 1, shade(D, -0.3));
 }
-// 城の通りぬけブロック（下からは通れて、上には乗れる）
+// 城の通りぬけ足場（下からは通れて、上には乗れる）：青い丸っこい板が並んだ、うすい足場
 function paintSemiCastle(c, T) {
-  rect(c, 0, 0, 16, 16, shade(T.semi, -0.35));
-  rect(c, 1, 1, 14, 6, T.semi); rect(c, 1, 9, 6, 6, T.semi); rect(c, 8, 9, 7, 6, T.semi);
-  rect(c, 0, 0, 16, 2, T.semiL); rect(c, 1, 9, 6, 1, shade(T.semi, 0.15)); rect(c, 8, 9, 7, 1, shade(T.semi, 0.15));
-  c.fillStyle = shade(T.semi, -0.5); c.fillRect(0, 15, 16, 1);
+  for (const x of [0, 8]) {
+    rect(c, x + 1, 0, 6, 8, '#1c3a9c');               // ふち
+    rect(c, x, 1, 8, 6, '#1c3a9c');
+    rect(c, x + 1, 1, 6, 6, '#3f78f0');               // まんなか
+    rect(c, x + 1, 1, 6, 2, '#9cc4ff');               // 上がつるっと光る
+    rect(c, x + 2, 1, 2, 1, '#e4f0ff');
+    rect(c, x + 1, 5, 6, 1, '#2a58cc');               // 下のかげ
+  }
 }
 // 城の動く天井・柱の石
 function paintMech(c, T, edge) {
@@ -3962,8 +4001,28 @@ const Net = {
   boardTimer: 0, pollTimer: 0, lastRx: 0, hbTimer: 0, awake: false, waking: null, joinTimer: 0,
   send(m) { try { if (this.conn && this.conn.open) this.conn.send(m); } catch (e) { /* 無視 */ } },
   setStatus(s) { const el = $('#net-status'); if (el) el.textContent = s; },
+  turn: null, turnLoading: null,
+  // Metered から中継サーバーの情報をもらう（1回もらえたら使い回す。失敗しても今までどおり直接つなぐ）
+  async loadTurn() {
+    if (this.turn || !TURN_KEY || !TURN_APP) return;
+    if (this.turnLoading) return this.turnLoading;
+    this.turnLoading = (async () => {
+      try {
+        const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+        const tm = setTimeout(() => { if (ctrl) ctrl.abort(); }, 4000);
+        const r = await fetch('https://' + TURN_APP + '.metered.live/api/v1/turn/credentials?apiKey=' + encodeURIComponent(TURN_KEY), ctrl ? { signal: ctrl.signal } : {});
+        clearTimeout(tm);
+        if (r.ok) {
+          const list = await r.json();
+          if (Array.isArray(list)) { const ok = list.filter((v) => v && v.urls); if (ok.length) this.turn = ok; }
+        }
+      } catch (e) { /* もらえなくても遊べる */ }
+      this.turnLoading = null;
+    })();
+    return this.turnLoading;
+  },
   peerOpts() {
-    const config = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }, { urls: 'stun:global.stun.twilio.com:3478' }] };
+    const config = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }, { urls: 'stun:stun1.l.google.com:19302' }, { urls: 'stun:global.stun.twilio.com:3478' }].concat(this.turn || []) };
     if (!USE_RENDER_SERVER) return { debug: 0, config };    // PeerJS公式の無料サーバー
     return { host: SERVER_HOST, port: 443, secure: true, path: NET_PATH, debug: 0, config };
   },
@@ -4004,8 +4063,11 @@ const Net = {
     } catch (e) { return null; }
   },
   // ---- 公開ルームさがし（Renderなし）：公開ルーム用の番号に順番につないで、中の様子を聞く ----
-  probePeer() {
-    if (this.probe && !this.probe.destroyed && this.probeOpen) return Promise.resolve(this.probe);
+  async probePeer() {
+    if (this.probe && !this.probe.destroyed && this.probeOpen) return this.probe;
+    if (this.probeWaiting) return this.probeWaiting;
+    await this.loadTurn();
+    if (this.probe && !this.probe.destroyed && this.probeOpen) return this.probe;
     if (this.probeWaiting) return this.probeWaiting;
     this.probeWaiting = new Promise((resolve) => {
       try { if (this.probe) this.probe.destroy(); } catch (e) { /* 無視 */ }
@@ -4075,6 +4137,7 @@ const Net = {
     this.leave(false);
     this.setStatus('サーバーに接続中…');
     if (!(await this.wake())) { this.setStatus('サーバーに接続できませんでした。少し待ってもう一度ためしてね'); return; }
+    await this.loadTurn();
     this.isHost = true; this.isPublic = !!pub; this.token = this.randToken();
     this.closeProbe();
     // Renderなしの公開ルームは 9001〜9008 番を使う（空いている番号を順番に試す）
@@ -4164,6 +4227,7 @@ const Net = {
     this.leave(false);
     if (!quiet) this.setStatus('サーバーに接続中…');
     if (!(await this.wake())) { this.setStatus('サーバーに接続できませんでした'); return false; }
+    await this.loadTurn();
     this.isHost = false; this.code = code;
     return new Promise((resolve) => {
       let done = false;
