@@ -36,6 +36,7 @@
         <p class="tag">スターを奪い合え！ 2人対戦アクション</p>
         <button class="btn" data-act="cpu">CPUとたいせん</button>
         <button class="btn" data-act="online">オンラインたいせん</button>
+        <button class="btn" data-act="test">テストプレイ</button>
         <button class="btn sub" data-act="settings">せってい</button>
         <button class="btn sub" data-act="howto">あそびかた</button>
         <div class="credit">
@@ -45,16 +46,33 @@
       </div>
     </section>
 
-    <!-- CPU戦の設定 -->
+    <!-- CPU戦の設定（ルール設定） -->
     <section id="s-cpu" class="screen">
       <div class="panel">
         <h2>CPUとたいせん</h2>
-        <div class="row"><span>CPUのつよさ</span>
-          <div class="seg" data-key="cpuLv"><button data-v="0">よわい</button><button data-v="1">ふつう</button><button data-v="2">つよい</button></div>
-        </div>
         <div class="rules" data-scope="cpu"></div>
-        <button class="btn" data-act="cpu-start">スタート！</button>
+        <button class="btn ok-btn" data-act="cpu-start">OK</button>
         <button class="btn sub" data-back>もどる</button>
+      </div>
+    </section>
+
+    <!-- テストプレイ（1Pが自分、2Pは動かないCPU。いろいろな動きを確かめる練習用） -->
+    <section id="s-test" class="screen">
+      <div class="panel">
+        <h2>テストプレイ</h2>
+        <p class="hint">2Pは動きません。ふんだりヒップドロップしたりして、いろいろな動きを確かめよう！</p>
+        <div class="rules" data-scope="test"></div>
+        <button class="btn ok-btn" data-act="test-start">OK</button>
+        <button class="btn sub" data-back>もどる</button>
+      </div>
+    </section>
+
+    <!-- ステージ選択（コース：毎回選ぶ） -->
+    <section id="s-stage" class="screen">
+      <div class="panel stage-panel">
+        <h2 id="stage-title">ステージをえらぶ</h2>
+        <div id="stage-list" class="stages"></div>
+        <button class="btn sub" id="stage-back" data-back>もどる</button>
       </div>
     </section>
 

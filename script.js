@@ -27,7 +27,7 @@ const USE_RENDER_SERVER = false;
 const SERVER_HOST = 'h1ro-game-server.onrender.com';
 const SERVER_URL = 'https://' + SERVER_HOST;
 const NET_PATH = '/star';
-const NET_VER = 5;   // v5でマメキノコ・3段ジャンプ・土管のニョキニョキが増えたので5（古い版とはつながらない）
+const NET_VER = 6;   // v6でコース選択・敵の再出現・READY画面などが増えたので6（古い版とはつながらない）
 const PEER_PREFIX = USE_RENDER_SERVER ? 'h1ro-srb-' : 'h1ro223-srb2-';
 // TURN（中継サーバー）：スマホの携帯回線どうしなど、直接つながらない時だけ Metered の中継を使う
 //  TURN_APP … Metered のアプリ名（管理画面の「xxx.metered.live」の xxx の部分）
@@ -43,15 +43,19 @@ const SAVE_KEY = 'starRushBattle.v1';
 const PH = {
   WALK: 150, RUN: 300,
   ACC: 820, ACC_RUN: 980, DEC: 950, SKID: 1900,
+  ACC_RUN_HI: 560,     // 歩きの速さから最高速までの加速（歩き→走りの切り替わりを少しゆっくりに）
   ACC_RUN_SOFT: 300,   // スマホのスティックで走るとき：歩きの速さから先はゆっくり加速
+  CROUCH_DEC: 520,     // 走りながらしゃがむと、しゃがんだままズサーとすべる（だんだん遅くなる）
+  STAR_RUN_K: 1.2,     // スター状態のダッシュの最高速（ふつうの何倍か）
   ACC_AIR: 640, AIR_DRAG: 150,
-  JUMP_V: 681, JUMP_RUN_BONUS: 0.22,
-  JUMP_STILL_CUT: 72,   // 止まっているときのジャンプは、この分だけ弱い（最高で約1マス低い）。歩きの速さで0になる
+  // ジャンプの強さ：止まっている時 約4マス → 歩きの最高速で 約4.9マス（ダッシュも同じ高さ）。その間はなめらかにつなぐ
+  JUMP_V: 680, JUMP_RUN_BONUS: 0,
+  JUMP_STILL_CUT: 63,   // 止まっているときのジャンプは、この分だけ弱い。歩きの速さで0になる
   // 3段ジャンプ（本家風）：走りながら着地してすぐにジャンプ → 2段目・3段目と高くなる。3段目は前に宙返り
   TRIPLE_WIN: 0.15,     // 着地してから次のジャンプを受け付ける時間（秒）
   TRIPLE_MIN: 135,      // 2段目に必要な横の速さ（歩きの最高速くらい）
   TRIPLE_RUN: 200,      // 3段目に必要な横の速さ（ダッシュ中）
-  TRIPLE_V2: 45, TRIPLE_V3: 100,   // 2段目・3段目で上乗せする速さ
+  TRIPLE_V2: 45, TRIPLE_V3: 110,   // 2段目・3段目で上乗せする速さ（3段目は 約6.6マス）
   FLIP_T: 0.5,          // 3段目の宙返り1回転の時間
   G_UP: 1450, G_UP_RELEASE: 3600, G_DOWN: 2300, MAX_FALL: 640,
   COYOTE: 0.08, JUMP_BUF: 0.12,
@@ -86,7 +90,11 @@ const GAME = {
   IRIS_T0: 1.3, IRIS_CLOSE: 0.6, IRIS_OPEN: 0.6, RESPAWN_BLACK: 1.0, RESPAWN_HOLD: 1.4, EMERGE_R: 0.8, PIPE_TIME_R: 3.4,
   // 8コイン・ストックのアイテム：頭上（画面の上の方）で待つ秒数と高さ
   ITEM_WAIT: 2.0, ITEM_WAIT_Y: 84,
-  ENEMY_V: 42, SHELL_V: 400, PUSH_CD: 0.8, ITEM_LIFE: 14, INTRO: 2.4, ROUND_END: 3.6,
+  ENEMY_V: 42, SHELL_V: 400, SHELL_POUND_K: 1.5,   // ノコノコをヒップドロップすると、投げた時の1.5倍の速さで甲羅が転がる
+  ENEMY_RESPAWN_GAP: TILE,   // 敵の再出現：出現位置が画面の外で、画面のはしからこの距離まで近づいたら出てくる
+  READY_T: 1.2,              // ラウンド開始前の「READY!」画面の長さ
+  STOCK_PULSE: 0.25, STOCK_PULSE_N: 4,   // ストックのアイテム：落ちる前に、心臓の鼓動みたいに4回（各0.25秒）大きくなったり小さくなったり
+  PUSH_CD: 0.8, ITEM_LIFE: 14, INTRO: 2.4, ROUND_END: 3.6,
   SHELL_WAKE: 7, WARP_T: 0.5,
   // ヒップドロップされた側のずっこけ：最初の速さ = TRIP_V0 + 走っていた速さ×TRIP_VK、TRIP_DEC で止まる
   //  （止まった状態で約1.2マス、ダッシュ最高速で約5マス すべる）
@@ -100,7 +108,7 @@ const GAME = {
   ITEM_ODDS: { mush: 0.3, flower: 0.3, starman: 0.2, mini: 0.2 },
   ITEM_ODDS_CASTLE: { mush: 0.27, flower: 0.27, starman: 0.16, mini: 0.3 },
   // スタート・復活の土管：下からニョキニョキ出てくる時間 / 復活のとき出始めるまで（画面が明るくなり始めるころ）
-  PIPE_UP: 0.5, PIPE_DELAY_R: 0.4, PIPE_H: 3,
+  PIPE_UP: 0.9, PIPE_DELAY_R: 0.4, PIPE_H: 3,   // 復活：0.4秒後から0.9秒かけて出る（土管の中で待つ1.4秒に収まるので、ミスから動けるまで約5秒のまま）
 };
 
 // ============================================================
@@ -191,6 +199,12 @@ function loadStage(n) {
   parseStage(); resetWorld();
   G.camX = 0;
   bgCache = null;
+  if (G.running) bgmPlay(STAGE_NO);   // 試合中はステージの曲に切り替える
+}
+// 前のラウンドと同じにならないように、ランダムでステージを選ぶ（コース：ランダム）
+function randomStage(prev) {
+  const c = ALLOWED.stage.filter((n) => n !== prev);
+  return c.length ? c[(Math.random() * c.length) | 0] : 0;
 }
 
 // ---- キャラの色 ----
@@ -225,8 +239,8 @@ const boxOf = (cx, bottom, w, h) => ({ cx, w, t: bottom - h, b: bottom, l: cx - 
 // ============================================================
 //  設定の保存（壊れていても初期値で起動）
 // ============================================================
-const DEF = { swapAB: false, swapXY: false, airSpin: true, assist: true, bgm: true, se: true, name: '', netPublic: true, cpuLv: 1, stars: 5, wins: 2, lives: 0, stage: 0 };
-const ALLOWED = { cpuLv: [0, 1, 2], stars: [3, 5, 10], wins: [1, 2, 3], lives: [0, 3, 5], stage: [0, 1, 2] };
+const DEF = { swapAB: false, swapXY: false, airSpin: true, assist: true, bgm: true, se: true, name: '', netPublic: true, cpuLv: 1, stars: 5, wins: 2, lives: 0, stage: 0, course: 0 };
+const ALLOWED = { cpuLv: [0, 1, 2], stars: [3, 5, 10], wins: [1, 2, 3], lives: [0, 3, 5], stage: [0, 1, 2], course: [0, 1] };   // course：0 毎回選ぶ / 1 ランダム
 function loadSettings() {
   let o = {};
   try { const raw = localStorage.getItem(SAVE_KEY); if (raw) { o = JSON.parse(raw); if (!o || typeof o !== 'object') o = {}; } } catch (e) { o = {}; }
@@ -259,6 +273,8 @@ function audioUnlock() {
       s.buffer = b; s.connect(AU.ctx.destination); s.start(0);
     }
     if (AU.ctx.state === 'suspended') AU.ctx.resume();
+    // 最初のタップでタイトル曲を流す（対戦中ならステージ曲）
+    if (!AU.on) bgmPlay(G.running ? STAGE_NO : 'title');
   } catch (e) { /* 音が出せない環境でも続行 */ }
 }
 function tone(f, d, type, v, f2, delay, dest) {
@@ -332,6 +348,46 @@ const BAS = [
   50, 0, 57, 0, 50, 0, 57, 0, 55, 0, 62, 0, 55, 0, 62, 0,
   48, 0, 55, 0, 52, 0, 59, 0, 53, 0, 60, 0, 57, 0, 64, 0,
   53, 0, 60, 0, 55, 0, 62, 0, 48, 0, 55, 0, 55, 0, 59, 0];
+// タイトル：明るいファンファーレ風（ハ長調 C→Am→F→G）
+const MEL_TITLE = [
+  72, 0, 0, 76, 0, 79, 0, 0, 84, 0, 83, 0, 79, 0, 76, 0,
+  76, 0, 0, 72, 0, 76, 0, 0, 81, 0, 79, 0, 76, 0, 72, 0,
+  77, 0, 0, 81, 0, 84, 0, 0, 86, 0, 84, 0, 81, 0, 77, 0,
+  79, 0, 81, 0, 83, 0, 86, 0, 84, 0, 0, 0, 83, 0, 0, 0];
+const BAS_TITLE = [
+  48, 0, 60, 0, 55, 0, 60, 0, 48, 0, 60, 0, 55, 0, 60, 0,
+  45, 0, 57, 0, 52, 0, 57, 0, 45, 0, 57, 0, 52, 0, 57, 0,
+  41, 0, 53, 0, 48, 0, 53, 0, 41, 0, 53, 0, 48, 0, 53, 0,
+  43, 0, 55, 0, 50, 0, 55, 0, 43, 0, 55, 0, 47, 0, 50, 0];
+// ステージ2 ちか：ちょっと不気味（イ短調。半音でうろうろするベース）
+const MEL_UNDER = [
+  69, 0, 0, 0, 72, 0, 71, 0, 69, 0, 0, 0, 64, 0, 0, 0,
+  65, 0, 0, 0, 69, 0, 68, 0, 65, 0, 0, 0, 64, 0, 0, 0,
+  69, 0, 72, 0, 76, 0, 75, 0, 74, 0, 72, 0, 71, 0, 68, 0,
+  69, 0, 0, 0, 0, 0, 64, 0, 65, 0, 64, 0, 63, 0, 64, 0];
+const BAS_UNDER = [
+  45, 0, 45, 0, 52, 0, 45, 0, 45, 0, 45, 0, 52, 0, 51, 0,
+  41, 0, 41, 0, 48, 0, 41, 0, 40, 0, 40, 0, 47, 0, 44, 0,
+  45, 0, 45, 0, 52, 0, 45, 0, 50, 0, 50, 0, 52, 0, 52, 0,
+  45, 0, 0, 0, 40, 0, 0, 0, 41, 0, 40, 0, 39, 0, 40, 0];
+// ステージ3 しろ：緊張感（ニ短調。きざむベースと半音のメロディ）
+const MEL_CASTLE = [
+  74, 0, 0, 74, 0, 0, 77, 0, 76, 0, 74, 0, 73, 0, 0, 0,
+  74, 0, 0, 74, 0, 0, 79, 0, 77, 0, 76, 0, 74, 0, 73, 0,
+  70, 0, 0, 70, 0, 0, 74, 0, 72, 0, 70, 0, 69, 0, 0, 0,
+  69, 0, 70, 0, 72, 0, 73, 0, 74, 0, 0, 0, 81, 0, 0, 0];
+const BAS_CASTLE = [
+  38, 0, 38, 0, 38, 0, 38, 0, 38, 0, 38, 0, 37, 0, 37, 0,
+  38, 0, 38, 0, 38, 0, 38, 0, 36, 0, 36, 0, 37, 0, 37, 0,
+  34, 0, 34, 0, 34, 0, 34, 0, 33, 0, 33, 0, 33, 0, 33, 0,
+  33, 0, 33, 0, 33, 0, 33, 0, 37, 0, 37, 0, 40, 0, 45, 0];
+// 曲のリスト：bpm（ふつう / 残りスター1つの速いテンポ）・メロディの音色と大きさ・ドラム（hat：シャカシャカ / kick：ドン）
+const SONGS = {
+  title: { mel: MEL_TITLE, bas: BAS_TITLE, bpm: 126, fast: 126, mw: 'square', mv: 0.1, hat: [2, 6, 10, 14], kick: [0, 8] },
+  0: { mel: MEL, bas: BAS, bpm: 138, fast: 192, mw: 'square', mv: 0.1, hat: [2, 6, 10, 14], kick: [] },
+  1: { mel: MEL_UNDER, bas: BAS_UNDER, bpm: 120, fast: 176, mw: 'triangle', mv: 0.18, hat: [4, 12], kick: [0, 8] },
+  2: { mel: MEL_CASTLE, bas: BAS_CASTLE, bpm: 144, fast: 196, mw: 'square', mv: 0.085, hat: [2, 6, 10, 14], kick: [0, 4, 8, 12] },
+};
 const midi = (n) => 440 * Math.pow(2, (n - 69) / 12);
 function bgmStart() {
   if (!AU.ctx || AU.on) return;
@@ -339,20 +395,27 @@ function bgmStart() {
   AU.timer = setInterval(bgmTick, 25);
 }
 function bgmStop() { AU.on = false; clearInterval(AU.timer); }
+// 曲を切り替える（'title' かステージ番号）。同じ曲なら何もしない
+function bgmPlay(id) {
+  if (!SONGS[id]) id = 0;
+  if (AU.song !== id) { AU.song = id; AU.step = 0; if (AU.ctx) AU.nextT = AU.ctx.currentTime + 0.1; }
+  bgmStart();
+}
 function bgmTick() {
   const c = AU.ctx; if (!c || !AU.on) return;
   // 残りスター1つで曲を速く（切り替わった瞬間に合図の音）
   if (AU.fast && !AU.wasFast) sfx('hurry');
   AU.wasFast = AU.fast;
-  const spb = 60 / (AU.fast ? 192 : 138) / 4;
-  // ステージごとに少し曲の雰囲気を変える（地下は低く・やわらかく）
-  const tr = [0, -5][STAGE_NO] || 0, mw = STAGE_NO === 1 ? 'triangle' : 'square', mv = STAGE_NO === 1 ? 0.16 : 0.1;
+  const S = SONGS[AU.song === undefined ? (G.running ? STAGE_NO : 'title') : AU.song] || SONGS[0];
+  const spb = 60 / (AU.fast ? S.fast : S.bpm) / 4;
+  if (AU.nextT < c.currentTime - 0.5) AU.nextT = c.currentTime + 0.05;   // 画面を切り替えて止まっていた時は、今から続ける
   while (AU.nextT < c.currentTime + 0.12) {
-    const s = AU.step % 64, d = AU.nextT - c.currentTime;
+    const s = AU.step % 64, d = AU.nextT - c.currentTime, b = s % 16;
     if (SET.bgm && d >= 0) {
-      if (MEL[s]) tone(midi(MEL[s] + tr), spb * 1.7, mw, mv, 0, d, AU.bgm);
-      if (BAS[s]) tone(midi(BAS[s] + tr), spb * 1.9, 'triangle', 0.3, 0, d, AU.bgm);
-      if (s % 4 === 2) noise(0.03, 0.07, 7000, d, AU.bgm);
+      if (S.mel[s]) tone(midi(S.mel[s]), spb * 1.7, S.mw, S.mv, 0, d, AU.bgm);
+      if (S.bas[s]) tone(midi(S.bas[s]), spb * 1.9, 'triangle', 0.3, 0, d, AU.bgm);
+      if (S.hat.includes(b)) noise(0.03, 0.07, 7000, d, AU.bgm);
+      if (S.kick.includes(b)) tone(110, 0.09, 'sine', 0.22, 45, d, AU.bgm);
     }
     AU.nextT += spb; AU.step++;
   }
@@ -571,9 +634,9 @@ function inputPanic() {
   touchReset(); keyDown.clear();
   for (const k in HUM.held) { HUM.held[k] = false; HUM.prev[k] = false; HUM.pressed[k] = false; }
 }
-window.addEventListener('blur', () => { inputPanic(); if (G.mode === 'cpu' && G.running && !G.paused) openPause(); });
+window.addEventListener('blur', () => { inputPanic(); if (isOffline() && G.running && !G.paused) openPause(); });
 window.addEventListener('pagehide', inputPanic);
-document.addEventListener('visibilitychange', () => { if (document.hidden) { inputPanic(); if (G.mode === 'cpu' && G.running && !G.paused) openPause(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { inputPanic(); if (isOffline() && G.running && !G.paused) openPause(); } });
 // 拡大・コピペ・メニュー対策
 document.addEventListener('gesturestart', (e) => e.preventDefault());
 document.addEventListener('gesturechange', (e) => e.preventDefault());
@@ -758,8 +821,35 @@ function warpAt(x, y) {
   return -1;
 }
 
+function newEnemy(k, spawn) {
+  const s = W.eSpawns[k];
+  return { id: W.nextId++, sp: k, type: s.type, x: s.x, y: s.y, vx: 0, vy: 0, face: -1, st: 'walk', t: 0, spawn, grace: 0, kicker: -1, holder: -1, shellT: 0, og: false };
+}
 function resetEnemies() {
-  W.enemies = W.eSpawns.map((s) => ({ id: W.nextId++, type: s.type, x: s.x, y: s.y, vx: 0, vy: 0, face: -1, st: 'walk', t: 0, spawn: 1.0, grace: 0, kicker: -1, holder: -1, shellT: 0, og: false }));
+  W.enemies = W.eSpawns.map((s, k) => newEnemy(k, 1.0));
+}
+// 敵の再出現：たおされた・穴に落ちた・爆発した敵は、出現位置が両方のプレイヤーの画面に映っていない時に、
+//  どちらかの画面のはしが出現位置の横1マスまで近づいたら、そこにまた出てくる（転がっている甲羅など、まだステージにいる間は出ない）
+function viewLeft(p) { return p.x - VIEW_W / 2 + p.face * 24; }   // その人の画面の左はし（カメラと同じ計算）
+function hostRespawnEnemies() {
+  const ps = G.players.filter((p) => p && !p.dead && p.emerge <= 0);
+  for (let k = 0; k < W.eSpawns.length; k++) {
+    if (W.enemies.some((e) => e.sp === k)) continue;
+    const sx = W.eSpawns[k].x;
+    let seen = false, near = false;
+    for (const p of G.players) {
+      const d = mod(sx - viewLeft(p), WW);              // 画面の左はしから右へ測った距離
+      const out = d < VIEW_W + 14 ? 0 : Math.min(d - VIEW_W - 14, WW - d - 14);   // 画面の外にどれだけ離れているか（敵の半分の幅ぶん余裕）
+      if (out <= 0) seen = true;
+    }
+    if (seen) continue;
+    for (const p of ps) {
+      const d = mod(sx - viewLeft(p), WW);
+      const out = Math.min(d - VIEW_W - 14, WW - d - 14);
+      if (out <= GAME.ENEMY_RESPAWN_GAP) near = true;
+    }
+    if (near) W.enemies.push(newEnemy(k, 0));
+  }
 }
 function resetLevel(keepUnderPlayers) {
   for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
@@ -811,7 +901,7 @@ class Player {
     this.full();
   }
   get pal() { return this.i === 0 ? PAL1 : PAL2; }
-  get isHuman() { return this.local && !this.cpu; }
+  get isHuman() { return this.local && !this.cpu && !this.dummy; }   // dummy：テストプレイの動かない2P
   get sc() { return this.power === 0 ? HB.SMALL : 1; }
   get w() { return this.mini ? MINI.W : HB.W * this.sc; }
   get h() { return this.mini ? (this.crouch ? MINI.CH : MINI.H) : (this.crouch ? HB.CH : HB.H) * this.sc; }
@@ -834,6 +924,7 @@ class Player {
   clearMotion() {
     this.coyote = 0; this.jumpBuf = 0; this.spinBuf = 0; this.downBuf = 0; this.upBuf = 0;
     this.jumpHeld = false; this.forceHold = false; this.jumpBoost = false; this.jumpT = 0; this.jumpY = this.y;
+    this.tripleIn = false;   // 3段目のジャンプ中に何か入力したか（何もしなければ着地でぴったり止まる）
     this.wallLock = 0; this.wallDir = 0; this.wallSlide = false;
     this.spinJump = false; this.spinCool = 0; this.spinCD = 0; this.hover = 0; this.recover = 0; this.spinAnim = 0;
     this.gp = 0; this.gpT = 0; this.dashing = false; this.skid = false;
@@ -905,6 +996,8 @@ class Player {
     const MAG = typeof held.mag === 'number' ? clamp(held.mag, 0.3, 1) : 1;
     if (this.stun > 0) { L = R = D = J = DS = false; pr = blankIn(); }
     this.jHeldNow = J; this.dHeldNow = D;
+    // 3段目のジャンプ中：左右・下・スピン・ダッシュ・ジャンプのどれかを新しく押したら「入力あり」
+    if (this.jumpN === 3 && !this.onGround && this.jumpT > 0.05 && (L || R || D || pr.jump || pr.spin || pr.dash)) this.tripleIn = true;
     if (pr.jump) this.jumpBuf = (assist && !this.onGround) ? PH.ASSIST_BUF_AIR : PH.JUMP_BUF;
     if (pr.spin) this.spinBuf = (assist && !this.onGround) ? PH.ASSIST_BUF_AIR : PH.BUF_SPIN;
     if (pr.down) this.downBuf = PH.BUF_DOWN;
@@ -1004,18 +1097,25 @@ class Player {
     let dir = (R ? 1 : 0) - (L ? 1 : 0);
     if (this.wallLock > 0) dir = 0;
     mag = mag === undefined ? 1 : mag;
-    const RUN = this.mini ? MINI.RUN : PH.RUN, WALK = this.mini ? MINI.WALK : PH.WALK, AK = this.mini ? MINI.ACC_K : 1;   // マメは足が少し速い
+    // マメは足が少し速い。スター状態はダッシュの最高速が1.2倍
+    const RUN = (this.mini ? MINI.RUN : PH.RUN) * (this.starman > 0 ? PH.STAR_RUN_K : 1), WALK = this.mini ? MINI.WALK : PH.WALK, AK = this.mini ? MINI.ACC_K : 1;
     const max = DS ? RUN : WALK * mag;
     this.dashing = DS; this.skid = false;
     if (this.onGround) {
-      if (this.crouch) this.vx = approach(this.vx, 0, PH.DEC * dt);
+      if (this.crouch) {
+        // 走りながらしゃがむと、しゃがんだままズサーとすべる（速いほど遠くまで。だんだん遅くなる）
+        this.vx = approach(this.vx, 0, PH.CROUCH_DEC * dt);
+        if (Math.abs(this.vx) > 60 && Math.random() < 0.4) dust(this.x - Math.sign(this.vx) * 6, this.y, 1, -Math.sign(this.vx));
+      }
       else if (dir !== 0) {
         if (this.vx * dir < 0) {
           this.vx += dir * PH.SKID * dt; this.skid = true;
           if (Math.random() < 0.35) dust(this.x - dir * 6, this.y, 1, -dir);
         } else {
           // スマホのスティックで走るとき（soft）は、歩きの速さを超えてからゆっくり最高速へ
-          const a = (DS ? (soft && Math.abs(this.vx) >= WALK * 0.95 ? PH.ACC_RUN_SOFT : PH.ACC_RUN) : PH.ACC) * AK;
+          // 歩きの速さまでは今まで通り。そこから最高速までは少しゆっくり（スマホのスティックはさらにゆっくり）
+          const fast = Math.abs(this.vx) >= WALK * 0.95;
+          const a = (DS ? (fast ? (soft ? PH.ACC_RUN_SOFT : PH.ACC_RUN_HI) : PH.ACC_RUN) : PH.ACC) * AK;
           if (Math.abs(this.vx) <= max) this.vx = dir * Math.min(Math.abs(this.vx) + a * dt, max);
           else this.vx = approach(this.vx, dir * max, PH.DEC * dt);
           if (Math.abs(this.vx) < 40 && Math.random() < 0.06) dust(this.x - dir * 6, this.y, 1, -dir);
@@ -1054,7 +1154,7 @@ class Player {
     else if (n === 3) v += PH.TRIPLE_V3;
     this.vy = -v;
     this.jumpN = n; this.chainT = 0; this.chainDir = dir;
-    this.flip = n === 3; this.flipT = 0;
+    this.flip = n === 3; this.flipT = 0; this.tripleIn = false;
     if (n === 3) starsFx(this.x, this.y - 10, 5);
     this.jumpHeld = true; this.jumpBoost = true; this.jumpT = 0; this.jumpY = this.y;
     this.onGround = false; this.coyote = 0; this.jumpBuf = 0; this.downBuf = 0; this.squash = 1.22;
@@ -1175,6 +1275,8 @@ class Player {
       if (preVy > 250) dust(this.x, this.y, 4);
     }
     this.spinJump = false; this.spinCool = 0; this.hover = 0; this.recover = 0; this.forceHold = false; this.jumpBoost = false;
+    // 3段ジャンプ：3段目のあと何も入力しなければ、着地でその場にぴったり止まる
+    if (this.jumpN === 3 && !this.tripleIn && this.gp === 0) { this.vx = 0; this.squash = 0.8; dust(this.x, this.y, 4); }
     // 3段ジャンプ：1段目・2段目のあとに着地したら、少しの間だけ次の段を受け付ける
     this.flip = false;
     if (this.jumpN > 0 && this.jumpN < 3 && this.gp === 0) { this.chainT = PH.TRIPLE_WIN; } else this.jumpN = 0;
@@ -1422,7 +1524,7 @@ class Player {
         // マメ：ふむだけでは何も起きずにピョンと跳ねる。ヒップドロップなら、ふつうにふんだ時と同じ（カメは甲羅になる）
         if (this.gp === 2) {
           e.pend = 0.35;
-          request({ t: e.type !== 'k' ? 'shell' : 'kill', id: e.id, how: 'stomp', i: this.i, dir: this.face });
+          request({ t: 'kill', id: e.id, how: 'pound', i: this.i });   // ふつうのヒップドロップと同じ（ノコノコは甲羅になって転がる）
           sfx('stomp'); starsFx(this.x, this.y, 4);
         } else sfx('bump');
         this.stompBounce(this.isHuman ? HUM.held.jump : this.cpu && this.cpu.held.jump); this.safeT = 0.2;
@@ -1556,7 +1658,7 @@ function hostEnemies(dt) {
       } else e.vx = 0;
     }
     else if (e.st === 'shell') { e.vx = 0; e.shellT += dt; if (e.shellT > GAME.SHELL_WAKE) { e.st = 'walk'; e.shellT = 0; } }
-    else if (e.st === 'kick') e.vx = e.face * GAME.SHELL_V;
+    else if (e.st === 'kick') e.vx = e.face * GAME.SHELL_V * (e.sk || 1);
     e.vy = Math.min(e.vy + 1800 * dt, 600);
     const bx = enemyBox(e);
     const epy = e.y;
@@ -1607,6 +1709,12 @@ function killEnemy(e, how, by, dir) {
       if (e.st === 'walk') { e.st = 'shell'; e.shellT = 0; e.t = 0; e.vx = 0; if (how === 'bump') e.vy = -300; broadcast({ t: 'kill', x: Math.round(e.x), y: Math.round(e.y), how: 'shell' }); }
       return;
     }
+  }
+  if (how === 'pound' && (e.type === 'n' || e.type === 'r') && e.st !== 'held') {
+    // ノコノコをヒップドロップ：たおさずに甲羅にして、投げた時の1.5倍の速さで転がす（ヒップドロップした人の反対側へ）
+    e.st = 'kick'; e.face = dir < 0 ? -1 : 1; e.grace = 0.35; e.kicker = by === 1 ? 1 : 0; e.shellT = 0; e.t = 0; e.vy = 0; e.holder = -1; e.sk = GAME.SHELL_POUND_K;
+    broadcast({ t: 'kill', x: Math.round(e.x), y: Math.round(e.y), how: 'shell' });
+    return;
   }
   if (how === 'stomp' && e.type === 'k') { e.st = 'flat'; e.t = 0; e.vx = 0; }
   else if (how === 'bump' && e.type !== 'k' && e.st !== 'held') {
@@ -1666,19 +1774,23 @@ function hostItems(dt) {
       it.wait -= dt;
       const p = G.players[it.follow];
       if (p && !p.dead) it.x = mod(p.x, WW);
-      it.y = CAM_Y + GAME.ITEM_WAIT_Y; it.vx = 0; it.vy = 0;
-      if (W.mech) it.y = Math.max(it.y, W.mech.ceil + 26);   // ステージ3：天井より下で待つ
+      it.y = CAM_Y + GAME.ITEM_WAIT_Y; it.vx = 0; it.vy = 0;   // ステージ3でも天井に押されず、いつもの高さ（天井の手前）で待つ
       // ストックで出したアイテムはブロックをすり抜けない（いちばん上で待っている時にブロックに重なっていた時だけ、抜けるまで通す）
       if (it.wait <= 0) { it.wait = 0; it.drop = 1; it.passY = it.stockDrop ? 0 : p && !p.dead ? p.y - 44 : CAM_Y + GAME.ITEM_WAIT_Y; }
       continue;
     }
     if (it.rise > 0) { it.rise -= dt; it.y = it.baseY + 26 * Math.max(0, it.rise / 0.6); if (it.rise <= 0) { it.y = it.baseY; if (it.kind === 'starman') it.vy = -420; } continue; }
     // まっすぐ落ちてくる途中：受け取るプレイヤーの頭の高さまでは天井をすり抜ける（リフトには乗る）
-    if (it.drop && (it.y < it.passY || boxSolid(it.x - iw / 2 + 1, it.y - ih + 1, it.x + iw / 2 - 1, it.y - 1))) {
+    // ステージ3：下がった天井の中はすり抜けて落ちる（地面はすり抜けない）
+    const inCeil = !!(W.mech && it.y - ih < W.mech.ceil);
+    if (it.drop && (it.y < it.passY || inCeil || boxSolid(it.x - iw / 2 + 1, it.y - ih + 1, it.x + iw / 2 - 1, it.y - 1))) {
       const py = it.y;
       it.vx = 0; it.vy = Math.min(it.vy + 1700 * dt, 480); it.y += it.vy * dt;
       if (liftLand(it, py, iw, dt)) itemLand(it);
-      if (W.mech && it.y - ih < W.mech.ceil) it.y = W.mech.ceil + ih;
+      else if (inCeil && it.y >= it.passY) {
+        const l = it.x - iw / 2 + 1, r = it.x + iw / 2 - 1, row = Math.floor(it.y / TILE);
+        if (py <= row * TILE + 0.5 && rowLand(row, l, r, py) && !boxSolid(l, py - ih + 1, r, py - 1)) { it.y = row * TILE; it.vy = 0; it.drop = 0; itemLand(it); }
+      }
       if (it.y > WH + 30) it.gone = true;
       continue;
     }
@@ -1854,7 +1966,7 @@ function hostHandle(m) {
       hitBlock(mod(m.c0 | 0, COLS), m.r, m.pw | 0, i, true);
       if ((m.c1 | 0) !== (m.c0 | 0)) hitBlock(mod(m.c1 | 0, COLS), m.r, m.pw | 0, i, true);
       break;
-    case 'kill': { const e = W.enemies.find((x) => x.id === m.id); if (e && e.st !== 'dead' && e.st !== 'flat') killEnemy(e, m.how, i, Math.sign(wdx(G.players[i].x, e.x)) || 1); break; }
+    case 'kill': { const e = W.enemies.find((x) => x.id === m.id); if (e && e.st !== 'dead' && e.st !== 'flat') killEnemy(e, m.how, i, Math.sign(wdx(G.players[i].x, e.x)) || G.players[i].face || 1); break; }
     case 'shell': {
       const e = W.enemies.find((x) => x.id === m.id);
       if (!e || e.st === 'dead' || e.st === 'flat') break;
@@ -1865,7 +1977,7 @@ function hostHandle(m) {
     case 'kick': {
       const e = W.enemies.find((x) => x.id === m.id);
       if (!e || !(e.st === 'shell' || (e.type === 'b' && e.st === 'kick'))) break;
-      e.st = 'kick'; e.face = m.dir < 0 ? -1 : 1; e.grace = 0.3; e.kicker = i;
+      e.st = 'kick'; e.face = m.dir < 0 ? -1 : 1; e.grace = 0.3; e.kicker = i; e.sk = 1;
       if (e.type === 'b') e.kv = GAME.BOMB_KICK; else e.shellT = 0;
       e.x = mod(e.x + e.face * 6, WW);
       break;
@@ -1879,7 +1991,7 @@ function hostHandle(m) {
     case 'throw': {
       const e = W.enemies.find((x) => x.id === m.id);
       if (!e || e.st !== 'held' || e.holder !== i) break;
-      e.st = 'kick'; e.face = m.dir < 0 ? -1 : 1; e.grace = 0.35; e.kicker = i; e.holder = -1; e.vy = 0;
+      e.st = 'kick'; e.face = m.dir < 0 ? -1 : 1; e.grace = 0.35; e.kicker = i; e.holder = -1; e.vy = 0; e.sk = 1;
       if (e.type === 'b') { e.kv = GAME.BOMB_THROW; e.vy = -330; } else e.shellT = 0;   // ボム兵は山なりに投げる
       e.x = mod(+m.x || e.x, WW); e.y = clamp(+m.y || e.y, 0, WH);
       break;
@@ -1907,11 +2019,12 @@ function hostUpdate(dt) {
   } else if (W.state === 'roundEnd') {
     if (W.stateT <= 0) {
       if (W.score.wins[W.winner] >= G.rules.wins) { W.state = 'matchEnd'; broadcast({ t: 'mend', w: W.winner }); }
-      else hostStartRound(false);
+      else if (G.rules.course === 1) hostStartRound(false, randomStage(STAGE_NO));   // ランダム：前のラウンドと同じステージは出ない
+      else { W.state = 'select'; W.stateT = 0; broadcast({ t: 'sel', r: W.round + 1 }); }   // 毎回選ぶ：次のステージを選ぶ
     }
   }
   if (W.state !== 'play') return;
-  hostEnemies(dt); hostItems(dt); hostDstars(dt);
+  hostEnemies(dt); hostRespawnEnemies(); hostItems(dt); hostDstars(dt);
   // ビッグスター
   if (!W.big.on) { W.big.t -= dt; if (W.big.t <= 0) spawnBigStar(); } else W.big.t += dt;
   // 拾う判定（ホストが両者ぶん判定）
@@ -1929,7 +2042,7 @@ function hostUpdate(dt) {
     if (W.big.on && overlap(b, { cx: W.big.x, w: 54, t: W.big.y - 28, b: W.big.y + 28 })) {
       W.big.on = false; W.big.t = GAME.STAR_RESPAWN;
       W.score.stars[i]++;
-      resetLevel(true); resetEnemies();
+      resetLevel(true);   // 敵はスターを取っても復活しない（画面の外で近づいた時に再出現する）
       broadcast({ t: 'star', i, x: W.big.x, y: W.big.y, big: 1, tl: tilesStr() });
       if (checkWin(i)) return;
     }
@@ -1987,7 +2100,9 @@ function roundWin(i) {
   W.score.wins[i]++; W.winner = i; W.state = 'roundEnd'; W.stateT = GAME.ROUND_END;
   broadcast({ t: 'rend', w: i, wins: W.score.wins.slice() });
 }
-function hostStartRound(first) {
+function hostStartRound(first, stage) {
+  if (Number.isInteger(stage) && ALLOWED.stage.includes(stage) && stage !== STAGE_NO) loadStage(stage);
+  G.rules.stage = STAGE_NO;
   W.round = first ? 1 : W.round + 1;
   resetWorld();
   W.score.stars = [0, 0]; W.score.coins = [0, 0];
@@ -1995,7 +2110,7 @@ function hostStartRound(first) {
   if (first) W.score.wins = [0, 0];
   spawnBigStar(true);
   W.state = 'intro'; W.stateT = GAME.INTRO;
-  broadcast({ t: 'round', r: W.round, big: [W.big.x, W.big.by, W.big.idx], wins: W.score.wins.slice(), lives: W.score.lives.slice() });
+  broadcast({ t: 'round', r: W.round, st: STAGE_NO, big: [W.big.x, W.big.by, W.big.idx], wins: W.score.wins.slice(), lives: W.score.lives.slice() });
 }
 
 // ============================================================
@@ -2006,6 +2121,12 @@ function worldEvent(e) {
   const me = G.players[G.me];
   switch (e.t) {
     case 'round':
+      if (!G.host) {
+        if (Number.isInteger(e.st) && ALLOWED.stage.includes(e.st) && e.st !== STAGE_NO) loadStage(e.st);   // ラウンドごとにステージが変わる
+        G.rules.stage = STAGE_NO;
+      }
+      if (UI.cur === 's-stage') showScreen('none');
+      W.readyT = GAME.READY_T;   // 開始前に、自分のキャラの顔と「READY!」を出す
       if (!G.host) { resetWorld(); W.round = e.r; if (Array.isArray(e.big)) W.big = { on: true, x: e.big[0], y: bigStarY(e.big[0], e.big[1]), by: e.big[1], t: 0, idx: e.big[2] }; }
       if (Array.isArray(e.wins)) W.score.wins = e.wins.slice(0, 2);
       if (Array.isArray(e.lives)) W.score.lives = e.lives.slice(0, 2);
@@ -2020,6 +2141,11 @@ function worldEvent(e) {
       sfx('ready');
       break;
     case 'wake': { const p = G.players[e.i]; if (p && p.local) { p.carry = 0; p.hurtEnv(+e.x || p.x); } break; }
+    case 'sel':
+      // 毎回選ぶ：次のラウンドのステージを選ぶ（オンラインはホストが選ぶ）
+      W.state = 'select'; G.banner = null;
+      if (G.host) openStageSelect(true, e.r | 0);
+      break;
     case 'go': W.state = 'play'; G.banner = { text: 'GO!', t: 0, life: 0.8, color: '#7dffb0' }; sfx('go'); break;
     case 'blk':
       if (!G.host && Number.isInteger(e.c) && Number.isInteger(e.r) && e.r >= 0 && e.r < ROWS && TILE_CH.includes(e.ch)) { W.tiles[e.r][mod(e.c, COLS)] = e.ch; W.tileVer++; }
@@ -2070,7 +2196,7 @@ function worldEvent(e) {
     case 'rend': {
       W.state = 'roundEnd'; W.stateT = GAME.ROUND_END; W.winner = e.w;
       if (Array.isArray(e.wins)) W.score.wins = e.wins.slice(0, 2);
-      G.banner = { text: (e.w === G.me ? 'YOU WIN!' : G.mode === 'cpu' ? 'CPU WIN!' : (e.w === 0 ? '1P' : '2P') + ' WIN!'), sub: 'ROUND ' + W.round, t: 0, life: GAME.ROUND_END, color: e.w === 0 ? '#7ff5e2' : '#ffb27a' };
+      G.banner = { text: (e.w === G.me ? 'YOU WIN!' : isOffline() ? 'CPU WIN!' : (e.w === 0 ? '1P' : '2P') + ' WIN!'), sub: 'ROUND ' + W.round, t: 0, life: GAME.ROUND_END, color: e.w === 0 ? '#7ff5e2' : '#ffb27a' };
       sfx('win');
       break;
     }
@@ -2131,7 +2257,7 @@ function guestUpdate(dt) {
     else { o.x = mod(o.x + dx * k, WW); o.y += (o.ty - o.y) * k; }
   };
   for (const e of W.enemies) { lerpE(e); e.t += dt; if (e.pend > 0) e.pend -= dt; }
-  for (const it of W.items) { lerpE(it); it.t += dt; }
+  for (const it of W.items) { lerpE(it); it.t += dt; if (it.wait > 0) it.wait = Math.max(0, it.wait - dt); }
   for (const d of W.dstars) { lerpE(d); d.t += dt; }
   if (W.big.on) W.big.t += dt; else W.big.t = Math.max(0, W.big.t - dt);
   W.stateT -= dt;
@@ -2148,7 +2274,7 @@ function hostSnapshot() {
     gs: W.state, gt: Math.round(W.stateT * 10) / 10, rd: W.round, lt: Math.round(W.liftT * 100) / 100,
     b: W.big.on ? [Math.round(W.big.x), Math.round(W.big.by === undefined ? W.big.y : W.big.by), 1] : [0, 0, 0, Math.round(W.big.t * 10) / 10],
     en: W.enemies.map((e) => [e.id, Math.max(0, ETYPE.indexOf(e.type)), Math.round(e.x), Math.round(e.y), e.face, EST.indexOf(e.st), e.spawn > 0 ? 1 : 0, e.kicker, e.grace > 0 ? 1 : 0, e.holder, Math.round(e.shellT * 10) / 10]),
-    it: W.items.map((i) => [i.id, IKIND.indexOf(i.kind), Math.round(i.x), Math.round(i.y), i.rise > 0 ? 1 : 0, i.life < 2.5 ? 1 : 0]),
+    it: W.items.map((i) => [i.id, IKIND.indexOf(i.kind), Math.round(i.x), Math.round(i.y), i.rise > 0 ? 1 : 0, i.life < 2.5 ? 1 : 0, Math.round((i.wait || 0) * 20) / 20, i.stockDrop ? 1 : 0]),
     ds: W.dstars.map((d) => [d.id, Math.round(d.x), Math.round(d.y), Math.round(d.t * 10) / 10, d.from]),
     cm: W.coins.map((c) => (c.taken ? 1 : 0)).join(''),
     tl: (G.snapN++ % 40 === 0) ? tilesStr() : undefined,
@@ -2174,7 +2300,7 @@ function guestApplySnapshot(m) {
     W.score.wins = [m.sc[4] | 0, m.sc[5] | 0]; W.score.lives = [m.sc[6] | 0, m.sc[7] | 0];
     if (W.score.coins[G.me] !== prevCoins) { /* 音はイベント側で鳴らす */ }
   }
-  if (typeof m.gs === 'string' && ['intro', 'play', 'roundEnd', 'matchEnd'].includes(m.gs)) {
+  if (typeof m.gs === 'string' && ['intro', 'play', 'roundEnd', 'matchEnd', 'select'].includes(m.gs)) {
     if (m.gs === 'play' && W.state === 'intro') worldEvent({ t: 'go' });
     if (W.state !== 'matchEnd') W.state = m.gs;
     W.stateT = +m.gt || 0;
@@ -2189,7 +2315,10 @@ function guestApplySnapshot(m) {
     o.holder = a[9] === 0 || a[9] === 1 ? a[9] : -1; o.shellT = +a[10] || 0;
   });
   if (typeof m.lt === 'number' && Math.abs(m.lt - W.liftT) > 0.15) W.liftT = m.lt;
-  W.items = syncList(W.items, m.it, (a) => ({ id: a[0], x: a[2], y: a[3], t: 0 }), (o, a) => { o.kind = IKIND[a[1]] || 'mush'; o.tx = a[2]; o.ty = a[3]; o.rise = a[4] ? 0.3 : 0; o.life = a[5] ? 1 : 9; });
+  W.items = syncList(W.items, m.it, (a) => ({ id: a[0], x: a[2], y: a[3], t: 0 }), (o, a) => {
+    o.kind = IKIND[a[1]] || 'mush'; o.tx = a[2]; o.ty = a[3]; o.rise = a[4] ? 0.3 : 0; o.life = a[5] ? 1 : 9;
+    const wt = +a[6] || 0; if (Math.abs(wt - (o.wait || 0)) > 0.12) o.wait = wt; o.stockDrop = !!a[7];   // 待ち時間は受信の合間も自分で減らす
+  });
   W.dstars = syncList(W.dstars, m.ds, (a) => ({ id: a[0], x: a[1], y: a[2], t: 0 }), (o, a) => { o.tx = a[1]; o.ty = a[2]; o.t = +a[3] || 0; o.from = a[4]; });
   if (typeof m.cm === 'string' && m.cm.length === W.coins.length) for (let k = 0; k < W.coins.length; k++) W.coins[k].taken = m.cm[k] === '1';
   if (m.tl) setTilesStr(m.tl);
@@ -2614,23 +2743,28 @@ function startMatch(mode, rules, host) {
   if (mode === 'cpu') {
     G.players[0].name = 'あなた'; G.players[1].name = 'CPU';
     G.players[1].cpu = new CPU(G.players[1], SET.cpuLv);
+  } else if (mode === 'test') {
+    // テストプレイ：2Pは動かないCPU（ふまれたりすると、ふつうにスターを落としたりミスしたりする）
+    G.players[0].name = 'あなた'; G.players[1].name = 'CPU';
+    G.players[1].dummy = true;
   } else {
     G.players[0].name = host ? (SET.name || 'ななし') : (Net.oppName || 'ホスト');
     G.players[1].name = host ? (Net.oppName || 'ゲスト') : (SET.name || 'ななし');
     G.players[0].local = host; G.players[1].local = !host;
   }
   G.running = true; G.paused = false; G.banner = null; HUM.pressed = blankIn();
+  if (!ALLOWED.course.includes(G.rules.course)) G.rules.course = 0;
   loadStage(ALLOWED.stage.includes(G.rules.stage) ? G.rules.stage : 0);
-  W.score.wins = [0, 0];
+  W.score.wins = [0, 0]; W.readyT = 0;
   showScreen('none');
-  audioUnlock(); bgmStart();
+  audioUnlock(); bgmPlay(STAGE_NO);
   if (host) hostStartRound(true);
   else { resetWorld(); W.state = 'intro'; }
 }
 function endMatch(w) {
   W.state = 'matchEnd';
   const youWin = w === G.me;
-  $('#result-title').textContent = G.mode === 'cpu' ? (youWin ? 'YOU WIN!' : 'CPU WIN…') : (youWin ? 'YOU WIN!' : nameOf(w) + ' WIN!');
+  $('#result-title').textContent = isOffline() ? (youWin ? 'YOU WIN!' : 'CPU WIN…') : (youWin ? 'YOU WIN!' : nameOf(w) + ' WIN!');
   $('#result-sub').textContent = `${nameOf(0)} ${W.score.wins[0]} - ${W.score.wins[1]} ${nameOf(1)}`;
   const again = $('#result-again');
   if (G.mode === 'online') { again.textContent = G.host ? 'もういちど（ロビーへ）' : 'ロビーへもどる'; }
@@ -2639,15 +2773,18 @@ function endMatch(w) {
   AU.fast = false;
 }
 function quitToTitle() {
-  G.running = false; G.paused = false; G.mode = 'menu'; W.state = 'menu';
+  G.running = false; G.paused = false; G.mode = 'menu'; W.state = 'menu'; W.readyT = 0;
   if (Net.peer || Net.conn) Net.leave(true);
   resetWorld();
   showScreen('s-title');
+  bgmPlay('title');
 }
+// CPU戦・テストプレイ（自分の端末だけで遊ぶ）
+function isOffline() { return G.mode === 'cpu' || G.mode === 'test'; }
 function openPause() {
-  if (!G.running) return;
-  if (G.mode === 'cpu') G.paused = true;
-  $('#pause-title').textContent = G.mode === 'cpu' ? 'ポーズ' : 'メニュー（対戦は続いています）';
+  if (!G.running || UI.cur === 's-stage') return;   // ステージを選んでいる間は開かない
+  if (isOffline()) G.paused = true;
+  $('#pause-title').textContent = isOffline() ? 'ポーズ' : 'メニュー（対戦は続いています）';
   showScreen('s-pause');
 }
 function onPauseKey() {
@@ -2675,13 +2812,14 @@ function bigStarY(x, by) {
   const m = W.mech; if (!m) return by;
   let y = by;
   if (Math.abs(wdx(m.pcx, x)) < m.pw / 2 + 4) y = Math.min(y, m.pil - 28);
-  if (y - 28 < m.ceil) y = m.ceil + 28;
-  return y;
+  return y;   // 天井には押されない（天井より手前に描くので、元の位置にとどまる）
 }
 function update(dt) {
   G.time += dt;
   if (!G.running) { HUM.pressed = blankIn(); G.camX = mod(G.camX + 26 * dt, WW); advanceLifts(dt); commonUpdate(dt); return; }
   if (G.paused) return;
+  // ラウンド開始前の「READY!」画面：この間は世界を止めておく（通信は続ける）
+  if (W.readyT > 0) { W.readyT = Math.max(0, W.readyT - dt); HUM.pressed = blankIn(); netSend(dt); return; }
   advanceLifts(dt);
   const live = W.state === 'play';
   for (const p of G.players) {
@@ -2689,6 +2827,7 @@ function update(dt) {
     if (p.local) {
       let inp;
       if (p.cpu) inp = p.cpu.step(dt, opp);
+      else if (p.dummy) inp = { held: blankIn(), pressed: blankIn() };   // テストプレイの2Pは動かない
       else {
         const menuOpen = UI.cur !== 'none';
         inp = { held: menuOpen ? blankIn() : HUM.held, pressed: menuOpen ? blankIn() : HUM.pressed };
@@ -2707,6 +2846,9 @@ function update(dt) {
   const target = me.x - VIEW_W / 2 + me.face * 24;
   G.camX = mod(G.camX + wdx(G.camX, target) * Math.min(1, dt * 7), WW);
   // 通信
+  netSend(dt);
+}
+function netSend(dt) {
   if (G.mode === 'online' && Net.conn) {
     G.sendT -= dt;
     if (G.sendT <= 0) {
@@ -3705,8 +3847,18 @@ function drawItem(it) {
   const x = PX(it.x), y = PY(it.y);
   if (x < -16 || x > BW + 16) return;
   if (it.life < 2.5 && Math.floor(G.time * 12) % 2 === 0) return;
+  // ストックのアイテム：落ちる前の1秒で、心臓の鼓動みたいに4回 大きくなったり小さくなったり
+  const pulseT = GAME.STOCK_PULSE * GAME.STOCK_PULSE_N;
+  if (it.stockDrop && it.wait > 0 && it.wait <= pulseT) {
+    const k = ((pulseT - it.wait) % GAME.STOCK_PULSE) / GAME.STOCK_PULSE, sc = 1 + 0.4 * Math.sin(Math.PI * k);
+    const spr = itemSprite(it.kind), h = spr.height;
+    g.save(); g.translate(x, y + 1 - h / 2); g.scale(sc, sc); drawSpr(spr, 0, h / 2, 1); g.restore();
+    return;
+  }
   drawSpr(itemSprite(it.kind), x, y + 1, 1);
 }
+// 天井（ステージ3）の手前に描くアイテム：頭上で待っている物と、天井の中を落ちてくる物
+function itemFront(it) { return it.wait > 0 || !!(W.mech && it.y - itemH(it) < W.mech.ceil); }
 function shellSprite(type, frame) {
   return sprite('shell' + type + frame, SHELL[frame & 1], KOOPA_PAL[type] || KOOPA_PAL.n, true);
 }
@@ -3918,6 +4070,27 @@ function drawIris() {
     if (r < BW) g.fillRect(r, y, BW - r, 1);
   }
 }
+// ---------- ラウンド開始前：真っ暗な画面に、自分のキャラの顔と「READY!」（原作風） ----------
+function drawReady() {
+  g.fillStyle = '#000'; g.fillRect(0, 0, BW, BH);
+  const fi = faceIcon(G.me, 0), s = 3, w = fi.width * s, h = fi.height * s;
+  g.imageSmoothingEnabled = false;
+  g.drawImage(fi, Math.round(BW / 2 - w / 2), Math.round(BH / 2 - h - 4), w, h);
+  // READY! の文字：上から赤→オレンジ→黄→白→水色のしま
+  const txt = 'READY!', sc = 3, th = 5 * sc, y0 = Math.round(BH / 2 + 8);
+  pxText(g, txt, BW / 2, y0, '#ffffff', sc, 'center', OUT);
+  const cols = ['#ff4a3a', '#ff9a2a', '#ffd23f', '#ffffff', '#8ad8ff'];
+  for (let k = 0; k < cols.length; k++) {
+    g.save(); g.beginPath(); g.rect(0, y0 + k * 3, BW, 3); g.clip();
+    pxText(g, txt, BW / 2, y0, cols[k], sc, 'center');
+    g.restore();
+  }
+}
+// 次のステージをほかの人が選んでいる間（オンラインの子機）
+function drawSelectWait() {
+  g.fillStyle = 'rgba(0,0,0,.6)'; g.fillRect(0, BH / 2 - 16, BW, 32);
+  pxText(g, 'NEXT STAGE...', BW / 2, BH / 2 - 9, '#ffe27a', 2, 'center', OUT);
+}
 // ---------- ゲーム画面の上に重ねる表示 ----------
 function drawViewHUD() {
   // 画面外のスターの方向
@@ -3967,10 +4140,10 @@ function drawTopHUD() {
     const right = i === 1;
     const wave = lastStar(i);
     // ---- スター：取ったぶんだけ並べる（空きの灰色スターは出さない）----
-    //  5個までは横に並べる。6個目から「★5（5入りのバッジ）＋残り」（目標10個のとき）
+    //  目標10個のときは、5個目で「★5（5入りのバッジ）」にまとめて、そのあと残りを並べる
     const have = Math.max(0, sc.stars[i] | 0);
     const icons = [];
-    if (have > 5) { icons.push('badge'); for (let k = 5; k < have; k++) icons.push('star'); }
+    if (have >= 5 && G.rules.stars > 5) { icons.push('badge'); for (let k = 5; k < have; k++) icons.push('star'); }
     else for (let k = 0; k < have; k++) icons.push('star');
     for (let k = 0; k < icons.length; k++) {
       const isBadge = icons[k] === 'badge';
@@ -4027,15 +4200,16 @@ function render() {
   for (const it of W.items) if (it.rise > 0) drawItem(it);
   drawTiles();
   drawLifts();
-  for (const it of W.items) if (!(it.rise > 0)) drawItem(it);
+  for (const it of W.items) if (!(it.rise > 0) && !itemFront(it)) drawItem(it);
   drawCoins();
   drawMech();
+  for (const it of W.items) if (!(it.rise > 0) && itemFront(it)) drawItem(it);
   for (const e of W.enemies) drawEnemy(e);
   drawStars();
   if (G.running) {
     const me = G.me;
-    for (const p of G.players) if (p.i !== me) drawPlayer(p, G.mode === 'cpu' ? 'CPU' : (p.i === 0 ? '1P' : '2P'));
-    drawPlayer(G.players[me], G.mode === 'cpu' ? '1P' : '');
+    for (const p of G.players) if (p.i !== me) drawPlayer(p, isOffline() ? 'CPU' : (p.i === 0 ? '1P' : '2P'));
+    drawPlayer(G.players[me], isOffline() ? '1P' : '');
   }
   for (const p of W.pipes) if (emerging.has(p.i)) drawStartPipe(p, true);
   drawFireballs();
@@ -4043,6 +4217,8 @@ function render() {
   g.restore();
   drawIris();
   drawViewHUD();
+  if (G.running && W.readyT > 0) drawReady();
+  else if (G.running && W.state === 'select' && UI.cur !== 's-stage') drawSelectWait();
   // 拡大して画面へ
   g0.imageSmoothingEnabled = false;
   g0.setTransform(1, 0, 0, 1, 0, 0);
@@ -4264,7 +4440,7 @@ const Net = {
         try { c = pr.connect(PEER_PREFIX + code, { reliable: true, serialization: 'json', metadata: { probe: 1 } }); } catch (e) { fin(null); return; }
         c.on('open', () => { try { c.send({ t: 'info?' }); } catch (e) { fin(null); } });
         c.on('data', (d) => {
-          if (d && d.t === 'info' && d.v === NET_VER) fin({ code, name: String(d.name || 'ななし').slice(0, 10), players: d.players | 0, max: 2, status: d.status === 'race' ? 'race' : 'wait', stage: ALLOWED.stage.includes(d.stage) ? d.stage : 0 });
+          if (d && d.t === 'info' && d.v === NET_VER) fin({ code, name: String(d.name || 'ななし').slice(0, 10), players: d.players | 0, max: 2, status: d.status === 'race' ? 'race' : 'wait', stage: ALLOWED.stage.includes(d.stage) ? d.stage : 0, course: typeof d.course === 'string' ? d.course.slice(0, 8) : '' });
           else if (d && d.t === 'info') fin(null);
         });
         c.on('error', () => fin(null));
@@ -4282,7 +4458,7 @@ const Net = {
     if (!this.isHost || !this.isPublic || !this.code) return;
     const info = { code: this.code, token: this.token, v: NET_VER };
     if (close) info.close = true;
-    else Object.assign(info, { name: SET.name || 'ななし', players: this.conn && this.conn.open ? 2 : 1, max: 2, course: STAGES[SET.stage].name, status: this.inGame ? 'race' : 'wait' });
+    else Object.assign(info, { name: SET.name || 'ななし', players: this.conn && this.conn.open ? 2 : 1, max: 2, course: courseLabel(), status: this.inGame ? 'race' : 'wait' });
     try { await fetch(this.roomsUrl(), { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: JSON.stringify(info), credentials: 'omit', keepalive: !!close }); } catch (e) { /* 無視 */ }
   },
   startBoard() { this.stopBoard(false); if (!this.isPublic) return; this.postRoom(false); this.boardTimer = setInterval(() => this.postRoom(false), ROOM_POST_MS); },
@@ -4334,7 +4510,7 @@ const Net = {
     // 部屋さがしの問い合わせには、部屋の様子だけ答えて切る
     if (c.metadata && c.metadata.probe) {
       c.on('data', (d) => {
-        if (d && d.t === 'info?') { try { c.send({ t: 'info', v: NET_VER, name: SET.name || 'ななし', players: this.conn && this.conn.open ? 2 : 1, status: this.inGame ? 'race' : 'wait', stage: SET.stage }); } catch (e) { /* 無視 */ } }
+        if (d && d.t === 'info?') { try { c.send({ t: 'info', v: NET_VER, name: SET.name || 'ななし', players: this.conn && this.conn.open ? 2 : 1, status: this.inGame ? 'race' : 'wait', stage: SET.stage, course: courseLabel() }); } catch (e) { /* 無視 */ } }
         setTimeout(() => { try { c.close(); } catch (e) { /* 無視 */ } }, 800);
       });
       setTimeout(() => { try { c.close(); } catch (e) { /* 無視 */ } }, 8000);
@@ -4460,7 +4636,11 @@ function onNetMsg(m) {
       startMatch('online', lobbyRules(), false);
       break;
     case 'lobby':
-      if (!Net.isHost) { G.running = false; G.mode = 'menu'; W.state = 'menu'; Net.inGame = false; resetWorld(); openLobby(); }
+      if (!Net.isHost) { G.running = false; G.mode = 'menu'; W.state = 'menu'; Net.inGame = false; resetWorld(); openLobby(); bgmPlay('title'); }
+      break;
+    case 'picking':
+      // ホストが最初のステージを選んでいる
+      if (!Net.isHost && UI.cur === 's-lobby') { const msg = $('#lobby-msg'); if (msg) msg.textContent = m.off ? '' : 'ホストがステージをえらんでいます…'; }
       break;
     case 'ps': if (Net.isHost && G.running) G.players[1].applyNet(m.p); break;
     case 'ws': if (!Net.isHost && G.running) guestApplySnapshot(m); break;
@@ -4471,8 +4651,9 @@ function onNetMsg(m) {
     case 'bye': Net.onClosed(); break;
   }
 }
-function lobbyRules() { return { stars: SET.stars, wins: SET.wins, lives: SET.lives, stage: SET.stage }; }
+function lobbyRules() { return { stars: SET.stars, wins: SET.wins, lives: SET.lives, stage: SET.stage, course: SET.course }; }
 function applyLobbyRules(r) {
+  if (ALLOWED.course.includes(r.course)) SET.course = r.course;
   if (ALLOWED.stars.includes(r.stars)) SET.stars = r.stars;
   if (ALLOWED.wins.includes(r.wins)) SET.wins = r.wins;
   if (ALLOWED.lives.includes(r.lives)) SET.lives = r.lives;
@@ -4498,6 +4679,7 @@ function menuBack() {
   if (UI.cur === 's-pause') { resume(); return; }
   if (UI.cur === 's-lobby') { leaveLobby(); return; }
   if (UI.cur === 's-result') return;
+  if (UI.cur === 's-stage' && STAGE_SEL.inGame) return;   // 試合の途中のステージ選択はもどれない
   const b = document.querySelector(`#${UI.cur} [data-back]`);
   if (b) b.click();
 }
@@ -4529,14 +4711,75 @@ function toast(s) {
   const t = $('#toast'); t.textContent = s; t.classList.add('show');
   clearTimeout(toast.tm); toast.tm = setTimeout(() => t.classList.remove('show'), 2400);
 }
-// ルールの切り替え（CPU画面とロビーで共通）
+// ルールの選びかた（◀ ▶ で切り替える。値と表示）
+const OPTS = {
+  cpuLv: { name: 'CPUのつよさ', list: [[0, 'よわい'], [1, 'ふつう'], [2, 'つよい']] },
+  wins: { name: '先取ラウンド', list: [[1, '1回'], [2, '2回'], [3, '3回']] },
+  stars: { name: '勝利に必要なスター', list: [[3, '3個'], [5, '5個'], [10, '10個']] },
+  lives: { name: '残機', list: [[0, '∞'], [3, '3'], [5, '5']] },
+  course: { name: 'コース', list: [[0, '毎回選ぶ'], [1, 'ランダム']] },
+};
+function courseLabel() { return SET.course === 1 ? 'ランダム' : '毎回選ぶ'; }
+// ルールの切り替え（CPU・テストプレイ・ロビーで共通。CPUのつよさはCPU戦だけ）
 function buildRules() {
-  const html = `
-    <div class="row"><span>ステージ</span><div class="seg stage-seg" data-key="stage">${STAGES.map((s, i) => `<button data-v="${i}">${s.sub}</button>`).join('')}</div></div>
-    <div class="row"><span>勝利に必要なスター</span><div class="seg" data-key="stars"><button data-v="3">3</button><button data-v="5">5</button><button data-v="10">10</button></div></div>
-    <div class="row"><span>先取ラウンド</span><div class="seg" data-key="wins"><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button></div></div>
-    <div class="row"><span>残機</span><div class="seg" data-key="lives"><button data-v="3">3</button><button data-v="5">5</button><button data-v="0">∞</button></div></div>`;
-  $$('.rules').forEach((r) => { r.innerHTML = html; });
+  const row = (k) => `<div class="opt" data-key="${k}"><span class="lbl">${OPTS[k].name}</span><button class="arr" data-d="-1" aria-label="まえ">◀</button><span class="val"></span><button class="arr" data-d="1" aria-label="つぎ">▶</button></div>`;
+  $$('.rules').forEach((r) => {
+    const keys = (r.dataset.scope === 'cpu' ? ['cpuLv'] : []).concat(['wins', 'stars', 'lives', 'course']);
+    r.innerHTML = keys.map(row).join('');
+  });
+}
+// ステージ選択のアイコン（ステージの絵を小さくしたもの。起動時に1回だけ作る）
+const STAGE_THUMBS = [];
+function makeStageThumbs() {
+  const keep = STAGE_NO;
+  for (let n = 0; n < STAGES.length; n++) {
+    loadStage(n);
+    W.liftT = 0; W.mech = mechAt(0);
+    G.camX = mod(((PIPE_COLS[0] + PIPE_COLS[1]) / 2 + 1) * TILE - VIEW_W / 2, WW);
+    try { render(); } catch (e) { /* 絵が作れなくても続行 */ }
+    const c = document.createElement('canvas'); c.width = 128; c.height = 104;
+    const x = c.getContext('2d'); x.imageSmoothingEnabled = true; x.drawImage(buf, 0, 0, BW, BH, 0, 0, 128, 104);
+    let url = ''; try { url = c.toDataURL(); } catch (e) { url = ''; }
+    STAGE_THUMBS[n] = url;
+  }
+  loadStage(keep);
+}
+// ステージ選択画面：inGame＝試合の途中（次のラウンドのステージを選ぶ。もどれない）
+const STAGE_SEL = { mode: 'cpu', inGame: false };
+function buildStageList() {
+  $('#stage-list').innerHTML = STAGES.map((st, n) => `<button class="stage-pick" data-stage="${n}">${STAGE_THUMBS[n] ? `<img src="${STAGE_THUMBS[n]}" alt="" draggable="false">` : '<span class="noimg"></span>'}<span class="snm">${st.name}<br>${st.sub}</span></button>`).join('');
+}
+function openStageSelect(inGame, round) {
+  STAGE_SEL.inGame = !!inGame;
+  if (inGame) STAGE_SEL.mode = G.mode;
+  buildStageList();
+  $('#stage-title').textContent = inGame ? 'ROUND ' + (round || W.round + 1) : 'ステージをえらぶ';
+  $('#stage-back').style.display = inGame ? 'none' : '';
+  $$('#stage-list .stage-pick').forEach((b) => b.classList.toggle('last', Number(b.dataset.stage) === STAGE_NO && !!inGame));
+  if (inGame) showScreen('s-stage'); else go('s-stage');
+}
+// コースに合わせて始める（ランダムならすぐ。毎回選ぶならステージ選択へ）
+function beginMatch(mode) {
+  STAGE_SEL.mode = mode; STAGE_SEL.inGame = false;
+  if (SET.course === 1) { pickStage(randomStage(-1)); return; }
+  if (mode === 'online') Net.send({ t: 'picking' });
+  openStageSelect(false);
+}
+function pickStage(n) {
+  if (!ALLOWED.stage.includes(n)) return;
+  SET.stage = n; saveSettings();
+  if (STAGE_SEL.inGame) {
+    if (G.running && G.host && W.state === 'select') { showScreen('none'); hostStartRound(false, n); }
+    return;
+  }
+  const rules = Object.assign(lobbyRules(), { stage: n });
+  UI.back = [];
+  if (STAGE_SEL.mode === 'online') {
+    if (!Net.isHost || !Net.conn || !Net.conn.open) { openLobby(); return; }
+    Net.inGame = true; Net.postRoom(false);
+    Net.send({ t: 'start', rules });
+    startMatch('online', rules, true);
+  } else startMatch(STAGE_SEL.mode, rules, true);
 }
 function refreshSegs() {
   $$('.seg[data-key]').forEach((seg) => {
@@ -4548,12 +4791,31 @@ function refreshSegs() {
   });
   const pub = $('#net-pub');
   if (pub) pub.querySelectorAll('button').forEach((b) => b.classList.toggle('on', (b.dataset.v === '1') === SET.netPublic));
+  // ◀ ▶ のルール
+  $$('.opt[data-key]').forEach((o) => {
+    const k = o.dataset.key, it = OPTS[k] && OPTS[k].list.find((a) => a[0] === SET[k]);
+    o.querySelector('.val').textContent = it ? it[1] : '';
+  });
 }
 function setupMenus() {
   buildRules();
   document.addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     audioUnlock();
+    // ◀ ▶ でルールを切り替える
+    const opt = b.closest('.opt[data-key]');
+    if (opt) {
+      if (opt.classList.contains('locked') || !b.dataset.d) return;
+      const k = opt.dataset.key, list = OPTS[k].list.map((a) => a[0]);
+      let ix = list.indexOf(SET[k]); if (ix < 0) ix = 0;
+      ix = (ix + (b.dataset.d === '-1' ? -1 : 1) + list.length) % list.length;
+      SET[k] = list[ix]; saveSettings(); refreshSegs(); sfx('select');
+      if (opt.closest('#s-lobby') && Net.isHost) { Net.send({ t: 'rules', rules: lobbyRules() }); Net.postRoom(false); }
+      return;
+    }
+    // ステージ選択
+    const sp = b.closest('.stage-pick');
+    if (sp) { sfx('ok'); pickStage(Number(sp.dataset.stage)); return; }
     const seg = b.closest('.seg[data-key]');
     if (seg) {
       if (seg.classList.contains('locked')) return;
@@ -4565,7 +4827,12 @@ function setupMenus() {
       return;
     }
     if (b.closest('#net-pub')) { SET.netPublic = b.dataset.v === '1'; saveSettings(); refreshSegs(); sfx('select'); return; }
-    if (b.hasAttribute('data-back')) { sfx('select'); const prev = UI.back.pop() || 's-title'; if (UI.cur === 's-online') Net.leave(false); showScreen(prev); return; }
+    if (b.hasAttribute('data-back')) {
+      sfx('select'); const prev = UI.back.pop() || 's-title';
+      if (UI.cur === 's-online') Net.leave(false);
+      if (UI.cur === 's-stage' && STAGE_SEL.mode === 'online') { Net.send({ t: 'picking', off: 1 }); openLobby(); return; }
+      showScreen(prev); return;
+    }
     const act = b.dataset.act;
     if (!act) return;
     sfx('ok');
@@ -4574,12 +4841,14 @@ function setupMenus() {
       case 'online': go('s-online'); onlineEnter(); break;
       case 'settings': go('s-settings'); break;
       case 'howto': go('s-howto'); break;
-      case 'cpu-start': UI.back = []; startMatch('cpu', lobbyRules(), true); break;
+      case 'test': go('s-test'); break;
+      case 'cpu-start': beginMatch('cpu'); break;
+      case 'test-start': beginMatch('test'); break;
       case 'resume': resume(); break;
       case 'quit': UI.back = []; quitToTitle(); break;
       case 'again':
-        if (G.mode === 'cpu') startMatch('cpu', lobbyRules(), true);
-        else { G.running = false; G.mode = 'menu'; W.state = 'menu'; Net.inGame = false; resetWorld(); if (Net.isHost) { Net.send({ t: 'lobby' }); Net.postRoom(false); } openLobby(); }
+        if (isOffline()) { const md = G.mode; G.running = false; W.state = 'menu'; UI.back = ['s-title']; showScreen(md === 'test' ? 's-test' : 's-cpu'); beginMatch(md); }
+        else { G.running = false; G.mode = 'menu'; W.state = 'menu'; Net.inGame = false; resetWorld(); if (Net.isHost) { Net.send({ t: 'lobby' }); Net.postRoom(false); } openLobby(); bgmPlay('title'); }
         break;
     }
   });
@@ -4595,9 +4864,8 @@ function setupMenus() {
   // ロビー
   $('#lobby-start').addEventListener('click', () => {
     if (!Net.isHost || !Net.conn || !Net.conn.open) return;
-    Net.inGame = true; Net.postRoom(false);
-    Net.send({ t: 'start', rules: lobbyRules() });
-    startMatch('online', lobbyRules(), true);
+    UI.back = ['s-lobby'];
+    beginMatch('online');   // ランダムならすぐ始まる。毎回選ぶならホストがステージを選ぶ
   });
   $('#lobby-leave').addEventListener('click', () => leaveLobby());
   $('#lobby-copy').addEventListener('click', async () => {
@@ -4631,7 +4899,7 @@ async function refreshRooms() {
     const busy = r.status === 'race', full = (r.players | 0) >= (r.max | 0 || 2);
     const b = document.createElement('button');
     b.className = 'room'; b.dataset.code = r.code; b.disabled = busy || full;
-    const stg = typeof r.stage === 'number' && STAGES[r.stage] ? STAGES[r.stage].name : (r.course || '');
+    const stg = r.course ? String(r.course) : (typeof r.stage === 'number' && STAGES[r.stage] ? STAGES[r.stage].name : '');
     const nm = document.createElement('span'); nm.textContent = `${String(r.name || 'ななし').slice(0, 16)}  ${r.players | 0}/${r.max | 0 || 2}  ${String(stg).slice(0, 8)}`;
     const st = document.createElement('span'); st.className = 'st' + (busy || full ? ' busy' : ''); st.textContent = busy ? '対戦中' : full ? '満員' : '待機中';
     b.appendChild(nm); b.appendChild(st); box.appendChild(b);
@@ -4650,7 +4918,7 @@ function renderLobby() {
   if (guestName) { li2.innerHTML = '<span></span><span>2P</span>'; li2.firstChild.textContent = guestName; }
   else { li2.className = 'empty'; li2.textContent = '相手を待っています…'; }
   list.appendChild(li2);
-  $$('#s-lobby .seg').forEach((s) => s.classList.toggle('locked', !Net.isHost));
+  $$('#s-lobby .seg, #s-lobby .opt').forEach((s) => s.classList.toggle('locked', !Net.isHost));
   const start = $('#lobby-start');
   start.style.display = Net.isHost ? '' : 'none';
   start.disabled = !connected;
@@ -4691,6 +4959,7 @@ function frame(ts) {
 frame.acc = 0; frame.last = 0;
 function boot() {
   loadStage(SET.stage);
+  makeStageThumbs();
   resize(); setupTouch(); setupMenus(); setupSubClick(); drawLogo();
   document.addEventListener('pointerdown', () => audioUnlock(), { passive: true });
   checkInvite();
